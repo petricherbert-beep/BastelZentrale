@@ -41,6 +41,8 @@ _search_lock = threading.Lock()  # schützt _search_results/_search_pending/_sea
 _search_mode: dict[str, str] = {}   # query -> active | background | suspended
 _suspended: list[str] = []          # Stack verdrängter Suchen (Fortsetzung, letzte zuerst)
 _current_query: str | None = None   # gerade laufende Suche (für Verdrängung)
+_search_enqueued_at: dict[str, float] = {}  # query -> Zeitpunkt des Enqueue (für Stuck-Detektion)
+_SEARCH_STUCK_SECONDS = 120  # Job gilt als hängend, wenn länger als 2 Min ohne Ergebnis pending
 
 
 def set_search_mode(query: str, mode: str) -> None:
@@ -343,9 +345,20 @@ def ensure_search_worker() -> None:
 
 def enqueue_search(query: str) -> dict[str, Any]:
     ensure_search_worker()
+    now = time.time()
     with _search_lock:
         if query in _search_pending:
-            return {"success": True, "query": query, "pending": _search_queue.qsize(), "already": True}
+            # Hängender Job? Wenn länger als _SEARCH_STUCK_SECONDS pending ohne Ergebnis,
+            # verwerfe den alten Zustand und enqueue neu (Auto-Repair nach Worker-Ausfall/Cold-Start).
+            enqueued_at = _search_enqueued_at.get(query, now)
+            if now - enqueued_at > _SEARCH_STUCK_SECONDS:
+                _search_pending.discard(query)
+                _search_results.pop(query, None)
+                _search_enqueued_at.pop(query, None)
+                # Fall-through -> neuer Job wird unten erstellt
+            else:
+                return {"success": True, "query": query, "pending": _search_queue.qsize(),
+                        "already": True}
         # Laufende Suche verdrängen (neue Suche hat Vorrang)
         if _current_query and _current_query != query:
             _search_mode[_current_query] = "suspended"
@@ -355,6 +368,7 @@ def enqueue_search(query: str) -> dict[str, Any]:
         cached = _cache_get(query)
         _search_mode[query] = "active"
         _search_pending.add(query)
+        _search_enqueued_at[query] = now
         if cached is not None:
             _search_results[query] = {
                 **{k: v for k, v in cached.items() if k != "ts"},
