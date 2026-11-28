@@ -36,6 +36,7 @@ app.include_router(settings.router)
 def _start_worker() -> None:
     import worker
     worker.ensure_worker()
+    worker.ensure_search_worker()
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 

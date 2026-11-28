@@ -15,8 +15,15 @@ class SearchJob(BaseModel):
     query: str
 
 
-class PauseRequest(BaseModel):
-    paused: bool
+class SearchMode(BaseModel):
+    query: str
+    mode: str  # active | background | suspended
+
+
+@router.post("/search-mode")
+def search_mode(body: SearchMode) -> dict:
+    worker.set_search_mode(body.query, body.mode)
+    return {"query": body.query, "mode": body.mode}
 
 
 @router.post("/images")
@@ -42,12 +49,6 @@ def job_status() -> dict:
 @router.post("/search")
 def enqueue_search(body: SearchJob) -> dict:
     return worker.enqueue_search(body.query)
-
-
-@router.post("/search-pause")
-def search_pause(body: PauseRequest) -> dict:
-    worker.set_search_paused(body.paused)
-    return {"paused": body.paused}
 
 
 @router.get("/search-result")

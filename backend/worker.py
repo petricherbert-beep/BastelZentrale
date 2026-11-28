@@ -1,10 +1,18 @@
-"""Hintergrund-Worker – verarbeitet Queue (Bild-Download, Preis-Prüfung).
+"""Hintergrund-Worker – verarbeitet Queue (Bild-Download, Preis-Prüfung, Suche).
 
 Thread-basiert, da FastAPI sync-Endpunkte nutzt. Jobs werden in eine
 Queue gelegt und sequentiell abgearbeitet (kein Blocking der API).
+
+Die Suche läuft in einem EIGENEN Thread mit Prioritäts-Queue:
+  - eine neue Suche (prio 0) verdrängt die laufende (prio 1)
+  - pro Suche ein Modus:
+      active      -> 6 Shops parallel, volle Geschwindigkeit (Suche-Tab aktiv)
+      background   -> 2 Shops + kurze Pause, gedrosselt (anderer Tab aktiv)
+      suspended    -> pausiert, wird nach der verdrängenden Suche fortgesetzt
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import queue
@@ -17,26 +25,42 @@ from typing import Any
 from services.image_service import download_missing
 from services.price_check_service import PriceCheckService
 
+# --- Allgemeine Queue (Bilder, Preis-Prüfung) ---
 _queue: queue.Queue[dict[str, Any]] = queue.Queue()
 _worker: threading.Thread | None = None
 _lock = threading.Lock()
 _stats = {"processed": 0, "images": 0, "price_checks": 0, "deleted": 0, "running": False}
+
+# --- Suche: eigener Thread + Prioritäts-Queue ---
+_search_queue: queue.PriorityQueue = queue.PriorityQueue()
+_search_seq = itertools.count()
+_search_worker: threading.Thread | None = None
 _search_results: dict[str, dict[str, Any]] = {}
 _search_pending: set[str] = set()
-_search_lock = threading.Lock()  # schützt _search_results/_search_pending
-_search_pause = threading.Event()  # gesetzt = pausiert Shop-Scraping zwischen den Shops
+_search_lock = threading.Lock()  # schützt _search_results/_search_pending/_search_mode/_suspended/_current_query
+_search_mode: dict[str, str] = {}   # query -> active | background | suspended
+_suspended: list[str] = []          # Stack verdrängter Suchen (Fortsetzung, letzte zuerst)
+_current_query: str | None = None   # gerade laufende Suche (für Verdrängung)
 
 
-def set_search_paused(paused: bool) -> None:
-    if paused:
-        _search_pause.set()
-    else:
-        _search_pause.clear()
+def set_search_mode(query: str, mode: str) -> None:
+    """Modus einer Suche setzen: active | background | suspended."""
+    if mode not in ("active", "background", "suspended"):
+        mode = "active"
+    with _search_lock:
+        _search_mode[query] = mode
+        if mode == "suspended" and query not in _suspended:
+            _suspended.append(query)
 
 
-def _wait_if_paused() -> None:
-    while _search_pause.is_set():
-        time.sleep(0.2)
+def _mode_workers(query: str) -> int:
+    return 2 if _search_mode.get(query, "active") == "background" else 6
+
+
+def _throttle(query: str) -> None:
+    if _search_mode.get(query, "active") == "background":
+        time.sleep(0.8)
+
 
 # Persistenter Such-Cache (auf Platte, überlebt Server-Neustart)
 def _pick_cache_path() -> Path:
@@ -144,6 +168,7 @@ def _cache_get(query: str) -> dict[str, Any] | None:
     return None
 
 
+# ============================ Bild-/Preis-Worker ============================
 def _worker_loop() -> None:
     while True:
         job = _queue.get()
@@ -167,68 +192,6 @@ def _worker_loop() -> None:
                 with _lock:
                     _stats["price_checks"] += res.get("checked", 0)
                     _stats["deleted"] += res.get("deleted", 0)
-            elif kind == "search":
-                query = job.get("query", "")
-                is_refresh = bool(job.get("refresh", False))
-                try:
-                    from services.search_service import SearchService
-                    svc = SearchService()
-                    all_products: list[dict[str, Any]] = []
-                    shops_done: list[str] = []
-                    shop_names = svc.shop_names
-                    shop_total = len(shop_names)
-                    from concurrent.futures import ThreadPoolExecutor, as_completed
-                    with ThreadPoolExecutor(max_workers=min(6, shop_total or 1)) as ex:
-                        futs = {ex.submit(svc.search_shop, query, name): name for name in shop_names}
-                        for fut in as_completed(futs):
-                            name = futs[fut]
-                            _wait_if_paused()  # pausieren, wenn Gesamtliste o.ä. aktiv ist
-                            try:
-                                all_products.extend(fut.result())
-                            except Exception:  # noqa: BLE001
-                                pass
-                            shops_done.append(name)
-                            # Bei normaler Suche pro-Shop-Zwischenstand (inkrementell).
-                            # Bei Refresh (Cache sichtbar) NICHT schreiben -> kein Flattern.
-                            if not is_refresh:
-                                with _search_lock:
-                                    _search_results[query] = {
-                                        "products": list(all_products),
-                                        "done": False,
-                                        "refreshing": True,
-                                        "shops_done": list(shops_done),
-                                        "shops_total": shop_total,
-                                    }
-                            else:
-                                # Nur Fortschritt aktualisieren, Produkte (Cache) stehen lassen
-                                with _search_lock:
-                                    prev = _search_results.get(query, {})
-                                    _search_results[query] = {
-                                        **prev,
-                                        "done": True,
-                                        "refreshing": True,
-                                        "shops_done": list(shops_done),
-                                        "shops_total": shop_total,
-                                    }
-                    # Fertig: Preise frisch, nicht mehr gefundene Artikel sind raus
-                    with _search_lock:
-                        _search_results[query] = {
-                            "products": all_products,
-                            "done": True,
-                            "refreshing": False,
-                            "shops_done": shops_done,
-                            "shops_total": shop_total,
-                        }
-                        cached_entry = {**_search_results[query], "ts": time.time()}
-                    _save_cache(query, cached_entry)
-                except Exception as exc:  # noqa: BLE001
-                    with _search_lock:
-                        _search_results[query] = {
-                            "products": [], "done": True, "refreshing": False, "error": str(exc),
-                        }
-                finally:
-                    with _search_lock:
-                        _search_pending.discard(query)
             with _lock:
                 _stats["processed"] += 1
         except Exception:  # noqa: BLE001
@@ -253,32 +216,156 @@ def enqueue(job: dict[str, Any]) -> dict[str, Any]:
     return {"success": True, "queued": job, "pending": _queue.qsize()}
 
 
-def status() -> dict[str, Any]:
-    with _lock:
-        stats = dict(_stats)
-    return {**stats, "pending": _queue.qsize()}
+# ================================ Such-Worker ================================
+def _publish(query: str, products: list, shops_done: list, shop_total: int, is_refresh: bool) -> None:
+    """Zwischenstand sichtbar machen (inkrementell)."""
+    with _search_lock:
+        if is_refresh:
+            # Produkte (Cache) stehen lassen, nur Fortschritt aktualisieren
+            prev = _search_results.get(query, {})
+            _search_results[query] = {
+                **prev, "done": True, "refreshing": True,
+                "shops_done": list(shops_done), "shops_total": shop_total,
+            }
+        else:
+            _search_results[query] = {
+                "products": list(products), "done": False, "refreshing": True,
+                "shops_done": list(shops_done), "shops_total": shop_total,
+            }
+
+
+def _run_search(query: str, is_refresh: bool) -> bool:
+    """Eine Suche ausführen – mit Resume (bereits fertige Shops überspringen).
+
+    Rückgabe: True = verdrängt (Suche bleibt pending, Fortsetzung folgt),
+              False = fertig (oder Fehler)."""
+    global _current_query
+    from services.search_service import SearchService
+    svc = SearchService()
+    shop_names = svc.shop_names
+    shop_total = len(shop_names)
+
+    with _search_lock:
+        _current_query = query
+        prev = _search_results.get(query, {})
+    all_products: list[dict[str, Any]] = list(prev.get("products", [])) if prev else []
+    shops_done: list[str] = list(prev.get("shops_done", [])) if prev else []
+    done_set = set(shops_done)
+    todo = [s for s in shop_names if s not in done_set]
+    suspended = False
+
+    if todo:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        workers = max(1, min(_mode_workers(query), len(todo)))
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futs = {ex.submit(svc.search_shop, query, name): name for name in todo}
+            for fut in as_completed(futs):
+                # Verdrängt? -> laufende Shops noch einsammeln, Rest abbrechen
+                if _search_mode.get(query, "active") == "suspended":
+                    suspended = True
+                    for f in futs:
+                        f.cancel()
+                    break
+                name = futs[fut]
+                try:
+                    all_products.extend(fut.result())
+                except Exception:  # noqa: BLE001
+                    pass
+                shops_done.append(name)
+                _publish(query, all_products, shops_done, shop_total, is_refresh)
+                _throttle(query)
+
+    with _search_lock:
+        _current_query = None
+        if suspended:
+            # Teilstand sichern; Suche bleibt pending. Requeue übernimmt die
+            # verdrängende Suche beim Abschluss (verhindert Doppel-Ausführung).
+            _search_results[query] = {
+                "products": list(all_products), "done": False, "refreshing": True,
+                "shops_done": list(shops_done), "shops_total": shop_total,
+            }
+            return True
+        _search_results[query] = {
+            "products": all_products, "done": True, "refreshing": False,
+            "shops_done": shops_done, "shops_total": shop_total,
+        }
+        cached_entry = {**_search_results[query], "ts": time.time()}
+
+    _save_cache(query, cached_entry)
+    # Verdrängte Suche fortsetzen (gedrosselt), zuletzt begonnene zuerst
+    with _search_lock:
+        while _suspended:
+            nxt = _suspended.pop()
+            if nxt != query and nxt in _search_pending:
+                _search_mode[nxt] = "background"
+                _search_queue.put((1, next(_search_seq), nxt, False))
+                break
+    return False
+
+
+def _search_worker_loop() -> None:
+    while True:
+        item = _search_queue.get()
+        if item is None:
+            _search_queue.task_done()
+            break
+        try:
+            _prio, _seq, query, is_refresh = item
+            # Noch verdrängt (neue Suche hat Vorrang) -> kurz warten, hinten erneut einreihen
+            if _search_mode.get(query, "active") == "suspended":
+                time.sleep(0.5)
+                _search_queue.put((1, next(_search_seq), query, is_refresh))
+                continue
+            try:
+                suspended = _run_search(query, is_refresh)
+            except Exception as exc:  # noqa: BLE001
+                suspended = False
+                with _search_lock:
+                    _search_results[query] = {
+                        "products": [], "done": True, "refreshing": False, "error": str(exc),
+                    }
+            finally:
+                # Nur bei Abschluss verwerfen; verdrängte Suche bleibt pending (Fortsetzung)
+                if not suspended:
+                    with _search_lock:
+                        _search_pending.discard(query)
+        finally:
+            _search_queue.task_done()
+
+
+def ensure_search_worker() -> None:
+    global _search_worker
+    with _search_lock:
+        if _search_worker is None or not _search_worker.is_alive():
+            _search_worker = threading.Thread(target=_search_worker_loop, daemon=True)
+            _search_worker.start()
 
 
 def enqueue_search(query: str) -> dict[str, Any]:
-    ensure_worker()
+    ensure_search_worker()
     with _search_lock:
         if query in _search_pending:
-            return {"success": True, "query": query, "pending": _queue.qsize(), "already": True}
+            return {"success": True, "query": query, "pending": _search_queue.qsize(), "already": True}
+        # Laufende Suche verdrängen (neue Suche hat Vorrang)
+        if _current_query and _current_query != query:
+            _search_mode[_current_query] = "suspended"
+            if _current_query not in _suspended:
+                _suspended.append(_current_query)
         # Aus persistentem Cache bedienen (sofort sichtbar) + im Hintergrund aktualisieren
         cached = _cache_get(query)
+        _search_mode[query] = "active"
+        _search_pending.add(query)
         if cached is not None:
             _search_results[query] = {
                 **{k: v for k, v in cached.items() if k != "ts"},
                 "refreshing": True,
             }
-            _search_pending.add(query)
-            _queue.put({"kind": "search", "query": query, "refresh": True})
-            return {"success": True, "query": query, "pending": _queue.qsize(),
+            _search_queue.put((0, next(_search_seq), query, True))
+            return {"success": True, "query": query, "pending": _search_queue.qsize(),
                     "cached": True, "refreshing": True}
-        _search_pending.add(query)
         _search_results.pop(query, None)
-        _queue.put({"kind": "search", "query": query})
-        return {"success": True, "query": query, "pending": _queue.qsize()}
+        _search_queue.put((0, next(_search_seq), query, False))
+        return {"success": True, "query": query, "pending": _search_queue.qsize()}
 
 
 def get_search_result(query: str) -> dict[str, Any]:
@@ -288,3 +375,9 @@ def get_search_result(query: str) -> dict[str, Any]:
         if query in _search_pending:
             return {"done": False, "products": []}
     return {"done": False, "products": [], "not_started": True}
+
+
+def status() -> dict[str, Any]:
+    with _lock:
+        stats = dict(_stats)
+    return {**stats, "pending": _queue.qsize() + _search_queue.qsize()}

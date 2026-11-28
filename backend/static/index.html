@@ -314,9 +314,10 @@ async function changeQty(key,q){try{state.cart=await req(`/api/cart/items/${enco
 async function removeItem(key){try{state.cart=await req(`/api/cart/items/${encodeURIComponent(key)}`,{method:"DELETE"});renderCart();}catch(e){setStatus(e.message,true);}}
 async function clearCart(){if(!confirm("Warenkorb leeren?"))return;try{state.cart=await req("/api/cart",{method:"DELETE"});renderCart();}catch(e){setStatus(e.message,true);}}
 
-let _searchPoll=null;
+let _searchPoll=null, currentQuery="";
 searchForm.onsubmit=async e=>{
   e.preventDefault();const q=searchInput.value.trim();if(!q)return;
+  currentQuery=q;
   if(_searchPoll){clearTimeout(_searchPoll);_searchPoll=null;}
   searchButton.disabled=true;searchButton.textContent="Suche läuft …";
   setStatus(`Suche „${q}“ …`);resultsNode.replaceChildren(node("div","loading","Suche läuft …"));
@@ -402,8 +403,8 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   const sf=$("search-form");if(sf)sf.style.display=btn.dataset.tab==="search"?"flex":"none";
   // Such-Poll pausieren, wenn nicht auf der Suche (verhindert Supabase-Last auf anderen Tabs)
   if(btn.dataset.tab!=="search" && _searchPoll){clearTimeout(_searchPoll);_searchPoll=null;}
-  // Shop-Scraping pausieren, damit die Gesamtliste Priorität hat
-  req("/api/jobs/search-pause",{method:"POST",body:{paused:btn.dataset.tab!=="search"}}).catch(()=>{});
+  // Such-Modus: Suche-Tab = active (volle Speed), anderer Tab = background (gedrosselt)
+  if(currentQuery){req("/api/jobs/search-mode",{method:"POST",body:{query:currentQuery,mode:btn.dataset.tab==="search"?"active":"background"}}).catch(()=>{});}
   if(btn.dataset.tab==="inventory")loadInvAreas();
   if(btn.dataset.tab==="search")loadMasterCats();
   if(btn.dataset.tab==="master"){loadMasterCats();if(!masterItems.length)loadMaster(true);}
