@@ -347,7 +347,7 @@ searchForm.onsubmit=async e=>{
           setStatus(`${total} Treffer (Cache)${progress} · aktualisiere im Hintergrund …`);
         } else {
           setStatus(`${n+neu} Treffer${progress} · Online-Suche läuft …`);
-          if(tries>90){
+          if(tries>300){
             clearInterval(_searchPoll);_searchPoll=null;
             setStatus(`${total} Treffer (teilweise) · Online-Suche Timeout`);
           }
