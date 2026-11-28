@@ -316,7 +316,7 @@ async function clearCart(){if(!confirm("Warenkorb leeren?"))return;try{state.car
 let _searchPoll=null;
 searchForm.onsubmit=async e=>{
   e.preventDefault();const q=searchInput.value.trim();if(!q)return;
-  if(_searchPoll){clearInterval(_searchPoll);_searchPoll=null;}
+  if(_searchPoll){clearTimeout(_searchPoll);_searchPoll=null;}
   searchButton.disabled=true;searchButton.textContent="Suche läuft …";
   setStatus(`Suche „${q}“ …`);resultsNode.replaceChildren(node("div","loading","Suche läuft …"));
   try{
@@ -325,10 +325,9 @@ searchForm.onsubmit=async e=>{
     const sc=Object.entries(d.shop_counts||{}).map(([s,c])=>`${s}: ${c}`).join(" · ");
     const n=d.products.length;
     setStatus(`${n} Treffer (Gesamtliste) · Online-Suche läuft …`);
-    // Online-Ergebnisse pollen (inkrementell – nur bei Änderung neu rendern)
-    let tries=0, lastTotal=-1;
-    _searchPoll=setInterval(async()=>{
-      tries++;
+    // Online-Ergebnisse pollen (inkrementell, adaptives Backoff: 1,5s → 3s → 5s)
+    let lastTotal=-1; const pollStart=Date.now();
+    const poll=async()=>{
       try{
         const r=await req(`/api/search-online?query=${encodeURIComponent(q)}`);
         const done=r.done, refreshing=r.refreshing, total=(r.products||[]).length;
@@ -338,22 +337,23 @@ searchForm.onsubmit=async e=>{
         // Nur rendern, wenn sich die Trefferzahl geändert hat (verhindert Flattern)
         if(total!==lastTotal){ renderResults(r.products||[],q); lastTotal=total; }
         if(done && !refreshing){
-          clearInterval(_searchPoll);_searchPoll=null;
           renderResults(r.products||[],q); lastTotal=total;
           const sc2=Object.entries(r.shop_counts||{}).map(([s,c])=>`${s}: ${c}`).join(" · ");
           setStatus(`${total} Treffer · ${neu} neu${sc2?" · "+sc2:""}${r.error?" · Fehler: "+r.error:""}`);
+          return;
         } else if(refreshing && done){
           // Aus Cache, wird gerade im Hintergrund aktualisiert
           setStatus(`${total} Treffer (Cache)${progress} · aktualisiere im Hintergrund …`);
         } else {
           setStatus(`${n+neu} Treffer${progress} · Online-Suche läuft …`);
-          if(tries>300){
-            clearInterval(_searchPoll);_searchPoll=null;
-            setStatus(`${total} Treffer (teilweise) · Online-Suche Timeout`);
-          }
         }
       }catch{}
-    },2000);
+      const el=Date.now()-pollStart;
+      if(el>900000){ setStatus(`${total} Treffer (teilweise) · Online-Suche läuft noch – bitte erneut suchen`); return; }
+      const delay=el<30000?1500:(el<120000?3000:5000);
+      _searchPoll=setTimeout(poll,delay);
+    };
+    poll();
   }catch(e){resultsNode.replaceChildren(node("div","empty","Fehler"));setStatus(e.message,true);}
   finally{searchButton.disabled=false;searchButton.textContent="Suchen";}
 };
@@ -400,7 +400,7 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   const el=$(map[btn.dataset.tab]);if(el)el.classList.add("active");
   const sf=$("search-form");if(sf)sf.style.display=btn.dataset.tab==="search"?"flex":"none";
   // Such-Poll pausieren, wenn nicht auf der Suche (verhindert Supabase-Last auf anderen Tabs)
-  if(btn.dataset.tab!=="search" && _searchPoll){clearInterval(_searchPoll);_searchPoll=null;}
+  if(btn.dataset.tab!=="search" && _searchPoll){clearTimeout(_searchPoll);_searchPoll=null;}
   // Shop-Scraping pausieren, damit die Gesamtliste Priorität hat
   req("/api/jobs/search-pause",{method:"POST",body:{paused:btn.dataset.tab!=="search"}}).catch(()=>{});
   if(btn.dataset.tab==="inventory")loadInvAreas();
