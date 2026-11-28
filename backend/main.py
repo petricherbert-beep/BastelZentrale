@@ -60,6 +60,12 @@ def index() -> FileResponse:
     return response
 
 
+@app.head("/")
+def index_head() -> JSONResponse:
+    # Render-Healthcheck nutzt HEAD / -> 200 statt 405
+    return JSONResponse({}, status_code=200)
+
+
 @app.get("/api/cart/export/pdf")
 def export_pdf() -> FileResponse:
     """Exportiert Warenkorb als ZIP (Gesamtbestellung + je Lieferant ein PDF).
