@@ -1,0 +1,201 @@
+{
+  "_hinweis": "Konditionen AT lt. Nutzerangabe (2026-11-05). Winkler Versand 2,90–4,50 € (Spanne) – konservativ 4,50 € angesetzt, bitte bestätigen. Irseer 10 € lt. Homepage, unklar ob zahlbar – bitte bestätigen.",
+  "mwst_satz": 0.2,
+  "budget_netto": 1999,
+  "budget_pruefung": "netto_wie_makro",
+  "winkler_bevorzugung": {
+    "aktiv": true,
+    "toleranz_prozent": 10,
+    "hinweis": "Winkler bevorzugt, wenn Preis höchstens 10 % über dem günstigsten liegt (pro Artikel)."
+  },
+  "lieferanten": {
+    "Winkler": {
+      "rabatt": 0.0,
+      "versandkosten": 4.9,
+      "versandfrei_ab": 75,
+      "mindestbestellwert": null,
+      "freigrenze_basis": "warenwert_vor_rabatt",
+      "porto_stufen": [
+        {
+          "bis": 25.0,
+          "porto": 4.9
+        },
+        {
+          "bis": 50.0,
+          "porto": 3.9
+        },
+        {
+          "bis": 75.0,
+          "porto": 2.9
+        },
+        {
+          "bis": 999999.0,
+          "porto": 0.0
+        }
+      ],
+      "hinweis": "AT: Portofrei ab 75 € (bis 25 € 4,90 / bis 50 € 3,90 / bis 75 € 2,90). Mengenrabatt lt. Homepage: ab 150 € 2 %, ab 300 € 4 %, ab 600 € 6 % (Optimierung rechnet mit diesen gestaffelten Rabatten; bestehende VBA/Makro-Budgetlogik bleibt unverändert).",
+      "rabatt_stufen": [
+        {
+          "ab": 0,
+          "rabatt": 0.0
+        },
+        {
+          "ab": 150,
+          "rabatt": 0.02
+        },
+        {
+          "ab": 300,
+          "rabatt": 0.04
+        },
+        {
+          "ab": 600,
+          "rabatt": 0.06
+        }
+      ]
+    },
+    "Buttinette": {
+      "rabatt": 0,
+      "versandkosten": 5.99,
+      "versandfrei_ab": 75,
+      "mindestbestellwert": null,
+      "freigrenze_basis": "warenwert_vor_rabatt",
+      "versandkosten_netto": 4.99,
+      "versandfrei_ab_netto": 62.5,
+      "hinweis": "AT: Anteilige Kostenpauschale 5,99 € brutto (4,99 € netto), versandkostenfrei ab 75,00 € brutto (62,50 € netto) Bestellwert."
+    },
+    "VBS": {
+      "rabatt": 0,
+      "versandkosten": 6.25,
+      "versandfrei_ab": 75,
+      "mindestbestellwert": null,
+      "freigrenze_basis": "warenwert_vor_rabatt",
+      "versandkosten_netto": 5.21,
+      "versandfrei_ab_netto": 62.5,
+      "lieferfrist": "3-5 Tage",
+      "hinweis": "AT: Pauschal 6,25 € brutto (5,21 € netto), versandkostenfrei ab 75,00 € brutto (62,50 € netto) Bestellwert. Lieferzeit 3-5 Tage."
+    },
+    "Irseer": {
+      "rabatt": 0,
+      "versandkosten": 9.95,
+      "versandfrei_ab": null,
+      "mindestbestellwert": null,
+      "freigrenze_basis": "warenwert_vor_rabatt",
+      "hinweis": "IKV Irseer Kreisversand AT: 9,95 € pro Paket bis 31,5 kg (max. 1,20 m), keine Freigrenze, Lieferung nach AT auf Kundenkosten. Sperrige/schwere Artikel (z. B. Öfen/Fixiergeräte) ausgenommen – ausdrückliche Info nötig (hier nicht automatisch prüfbar). Preise lt. Angabe inkl. 7% USt."
+    },
+    "Boesner": {
+      "rabatt": 0,
+      "versandkosten": 9.98,
+      "versandfrei_ab": 99,
+      "mindestbestellwert": null,
+      "freigrenze_basis": "warenwert_vor_rabatt",
+      "versandkosten_netto": 8.32,
+      "versandfrei_ab_netto": 82.5,
+      "hinweis": "In Artikeltabelle 'Boesner'. AT: 9,98 € brutto (8,32 € netto), frei ab 99,00 € brutto (82,50 € netto). Zahlungsziel 14 Tage auf Rechnung. Nachnahme 5,70 € brutto (4,75 € netto). Sperrgut-/Speditionszuschläge (55,00 € / 100,00 € / 150,00 €) sowie Ton-Aufpreise fallen bei Sonderartikeln zusätzlich an.",
+      "sonderversand_bedingungen": {
+        "spedition_standard": {
+          "brutto": 55.0,
+          "netto": 45.83,
+          "beschreibung": "Für Glaswechselrahmen > 40x60cm, Bespannte Keilrahmen > 100x100cm, Keilrahmenleisten/Geweberollen > 2m, Pappwaben-/Leichtstoffplatten > 100x140cm, Druckpressen, Profi Töpferscheibe T-45, Dahle Schneidemaschine 580/585, ausgewählte Atelierstaffeleien und Zeichentische."
+        },
+        "spezial_spedition": {
+          "leerrahmen_groesser_100x100cm": {
+            "brutto": 49.95,
+            "netto": 41.63
+          },
+          "papiere_groesser_100x100cm": {
+            "brutto": 49.65,
+            "netto": 41.63
+          },
+          "brennoefen": {
+            "brutto": 100.0,
+            "netto": 83.33
+          },
+          "stapeltrockner": {
+            "brutto": 100.0,
+            "netto": 83.83
+          },
+          "ablageschraenke": {
+            "A0": {
+              "brutto": 150.0,
+              "netto": 125.0
+            },
+            "A1": {
+              "brutto": 100.0,
+              "netto": 83.33
+            },
+            "A2": {
+              "brutto": 55.0,
+              "netto": 45.83
+            }
+          },
+          "kompressoren": "Speditionskosten nach Aufwand (im Versandbüro zu erfragen)"
+        },
+        "ton_versand_pro_10kg_hubel": [
+          {
+            "abnahme_hubel": "1-4",
+            "brutto_pro_hubel": 4.0,
+            "netto_pro_hubel": 3.33
+          },
+          {
+            "abnahme_hubel": "5-9",
+            "brutto_pro_hubel": 2.96,
+            "netto_pro_hubel": 2.47
+          },
+          {
+            "abnahme_hubel": "ab 10",
+            "brutto_pro_hubel": 1.94,
+            "netto_pro_hubel": 1.62
+          }
+        ],
+        "briolet_sockel_und_staender": {
+          "sockel_bis_30x30x70cm": {
+            "1-4_stk_brutto_pro_stk": 3.53,
+            "1-4_stk_netto_pro_stk": 2.94,
+            "ab_5_stk_brutto_pro_stk": 1.76,
+            "ab_5_stk_netto_pro_stk": 1.47
+          },
+          "sockel_ab_30x30x100cm": {
+            "1-4_stk_brutto_pro_stk": 5.95,
+            "1-4_stk_netto_pro_stk": 4.96,
+            "ab_5_stk_brutto_pro_stk": 2.98,
+            "ab_5_stk_netto_pro_stk": 2.48
+          },
+          "skulpturenstaender": {
+            "1-4_stk_brutto_pro_stk": 5.95,
+            "1-4_stk_netto_pro_stk": 4.96,
+            "ab_5_stk_brutto_pro_stk": 2.98,
+            "ab_5_stk_netto_pro_stk": 2.48
+          }
+        }
+      },
+      "zahlungsbedingungen": {
+        "rechnung": true,
+        "zahlungsziel_tage": 14,
+        "skonto": 0.0,
+        "nachnahme": {
+          "moeglich": true,
+          "gebuehr_brutto": 5.7,
+          "gebuehr_netto": 4.75,
+          "max_warenwert_brutto": 3000.0,
+          "max_warenwert_netto": 2500.0
+        }
+      },
+      "lieferung": {
+        "standard_paketdienst": "DPD",
+        "post_zustellung": "Gegen Aufpreis (Österreichische Post)",
+        "spedition": "Lieferung frei Bordsteinkante"
+      }
+    },
+    "Opitec": {
+      "rabatt": 0,
+      "versandkosten": 6.99,
+      "versandfrei_ab": 100,
+      "mindestbestellwert": null,
+      "freigrenze_basis": "warenwert_vor_rabatt",
+      "versandkosten_netto": 5.83,
+      "versandfrei_ab_netto": 83.33,
+      "hinweis": "AT: 6,99 € brutto (5,83 € netto), versandkostenfrei ab 100,00 € brutto (83,33 € netto). Bei Direktversand hängen die Versandkosten von Gewicht und Lieferort ab (Kundenservice info@opitec.at).",
+      "direktversand_hinweis": "Bei Direktversand ist die Berechnung der Versandkosten im Voraus nicht möglich (gewicht- und ortsabhängig, Anfrage bei info@opitec.at erforderlich)."
+    }
+  }
+}

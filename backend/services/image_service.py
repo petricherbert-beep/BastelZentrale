@@ -1,0 +1,166 @@
+"""Bild-Service – nutzt die funktionierenden Shop-Scraper aus Preisaktualisierung.
+
+Lädt Produktbilder über die shop-spezifischen Scraper (vbs.py, boesner.py, ...),
+die die Variante per Artikelnummer (SKU) korrekt matchen.
+"""
+from __future__ import annotations
+
+import io
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import requests
+import urllib3
+from PIL import Image as PILImage
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+import config
+from db import table
+
+SYS_USER = "00000000-0000-0000-0000-000000000001"
+BUCKET = "product-images"
+MAX_SIZE = (400, 400)
+HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36"}
+TIMEOUT = 10
+
+_running = False
+_lock = threading.Lock()
+
+# Scraper aus Preisaktualisierung laden
+_PREZ = Path("/home/oliver/Schreibtisch/Preisaktualisierung")
+if _PREZ.exists():
+    sys.path.insert(0, str(_PREZ))
+
+_SCRAPERS: dict[str, Any] = {}
+try:
+    from winkler import winkler_produktdaten
+    from boesner import boesner_produktdaten
+    from irseer import irseer_produktdaten
+    from vbs import vbs_produktdaten
+    from buttinette import buttinette_produktdaten
+    from opitec import opitec_produktdaten
+    _SCRAPERS = {
+        "winkler": winkler_produktdaten,
+        "boesner": boesner_produktdaten,
+        "irseer": irseer_produktdaten,
+        "vbs": vbs_produktdaten,
+        "buttinette": buttinette_produktdaten,
+        "opitec": opitec_produktdaten,
+    }
+except Exception as _e:  # noqa: BLE001
+    print(f"[image_service] Scraper konnten nicht geladen werden: {_e}")
+
+
+def _resize(data: bytes) -> bytes | None:
+    try:
+        img = PILImage.open(io.BytesIO(data)).convert("RGB")
+    except Exception:
+        return None
+    img.thumbnail(MAX_SIZE, PILImage.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, format="JPEG", quality=80)
+    return out.getvalue()
+
+
+def _public_url(filename: str) -> str:
+    return f"{config.SUPABASE_URL}/storage/v1/object/public/{BUCKET}/{filename}"
+
+
+def _get_storage():
+    from db import get_client
+    return get_client()
+
+
+def process_item(item: dict[str, Any]) -> bool:
+    art_nr = str(item.get("article_number") or "").strip()
+    supplier = str(item.get("supplier") or "").lower()
+    scraper = _SCRAPERS.get(supplier)
+    if not scraper or not art_nr:
+        return False
+    try:
+        # Scraper liefert: (preis, name, status, bild_url, prod_url)
+        result = scraper(art_nr)
+        if not result or len(result) < 4:
+            return False
+        img_url = result[3]
+        if not img_url:
+            return False
+        ir = requests.get(img_url, headers=HEADERS, timeout=TIMEOUT)
+        if ir.status_code != 200:
+            return False
+        resized = _resize(ir.content)
+        if not resized:
+            return False
+        filename = f"{item['id']}.jpg"
+        client = _get_storage()
+        if client is None:
+            return False
+        client.storage.from_(BUCKET).upload(
+            filename, resized, {"content-type": "image/jpeg", "upsert": "true"}
+        )
+        t = table("master_items")
+        t.update({"image_url": _public_url(filename)}).eq("id", item["id"]).execute()
+        return True
+    except Exception:
+        return False
+
+
+def download_missing(limit: int = 50) -> dict[str, Any]:
+    global _running
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    with _lock:
+        if _running:
+            return {"success": False, "error": "Läuft bereits."}
+        _running = True
+    try:
+        t = table("master_items")
+        if t is None:
+            return {"success": False, "error": "Supabase nicht konfiguriert."}
+        rows = (
+            t.select("id,product_url,image_url,article_number,supplier")
+            .eq("user_id", SYS_USER)
+            .is_("image_url", "null")
+            .limit(limit)
+            .execute()
+            .data
+            or []
+        )
+        ok = 0
+        workers = min(5, len(rows)) if rows else 1
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            futures = {ex.submit(process_item, it): it for it in rows}
+            for fut in as_completed(futures):
+                try:
+                    if fut.result():
+                        ok += 1
+                except Exception:
+                    pass
+        return {"success": True, "processed": len(rows), "downloaded": ok}
+    finally:
+        with _lock:
+            _running = False
+
+
+def download_all(max_batches: int = 30, batch: int = 50) -> dict[str, Any]:
+    total_ok = 0
+    total_proc = 0
+    for i in range(max_batches):
+        res = download_missing(batch)
+        if not res.get("success"):
+            time.sleep(2)
+            continue
+        total_proc += res.get("processed", 0)
+        total_ok += res.get("downloaded", 0)
+        if res.get("processed", 0) == 0:
+            break
+    t = table("master_items")
+    remaining = 0
+    if t is not None:
+        rows = t.select("id").eq("user_id", SYS_USER).is_("image_url", "null").limit(1).execute().data or []
+        remaining = len(rows)
+    return {"success": True, "processed": total_proc, "downloaded": total_ok, "remaining": remaining}

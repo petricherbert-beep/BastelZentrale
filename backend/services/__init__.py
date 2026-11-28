@@ -1,0 +1,1 @@
+"""Service-Paket für BastelZentrale."""

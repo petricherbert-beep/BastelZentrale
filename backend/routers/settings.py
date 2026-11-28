@@ -1,0 +1,257 @@
+"""Einstellungen-Endpunkte (Lieferanten, Konfiguration, Master-Import)."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+import config
+from db import table, upsert
+
+router = APIRouter(prefix="/api/settings", tags=["settings"])
+SYS_USER = "00000000-0000-0000-0000-000000000001"
+
+
+class SupplierUpdate(BaseModel):
+    name: str
+    shipping: float | None = None
+    free_from: float | None = None
+    discount: float | None = None
+    discount_tiers: list[dict[str, Any]] | None = None
+    shipping_tiers: list[dict[str, Any]] | None = None
+
+
+class ConfigUpdate(BaseModel):
+    mwst_satz: float | None = None
+    budget_netto: float | None = None
+    winkler_toleranz_prozent: float | None = None
+
+
+def _map_supplier(name: str, raw: dict) -> dict:
+    return {
+        "name": name,
+        "discount": float(raw.get("rabatt", 0) or 0),
+        "shipping": raw.get("versandkosten"),
+        "free_from": raw.get("versandfrei_ab"),
+        "minimum": raw.get("mindestbestellwert"),
+        "basis": raw.get("freigrenze_basis", "warenwert_vor_rabatt"),
+        "shipping_tiers": raw.get("porto_stufen", []),
+        "discount_tiers": raw.get("rabatt_stufen", []),
+        "note": raw.get("hinweis"),
+    }
+
+
+def _load_config() -> dict[str, Any]:
+    path = config.LIEFERANTEN_JSON
+    if not path.exists():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _save_config(data: dict[str, Any]) -> None:
+    path = config.LIEFERANTEN_JSON
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def _update_json_supplier(name: str, key: str, value: Any) -> None:
+    """Persistiert ein Feld (z.B. rabatt_stufen) in lieferanten.json."""
+    try:
+        data = _load_config()
+        suppliers = data.get("lieferanten", {})
+        target = None
+        for k in suppliers:
+            if k == name or k.lower() == name.lower():
+                target = k
+                break
+        if target is None:
+            return
+        suppliers[target][key] = value
+        _save_config(data)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+@router.get("/suppliers")
+def list_suppliers() -> dict[str, Any]:
+    t = table("supplier_terms")
+    if t is None:
+        return {"suppliers": []}
+    rows = t.select("*").execute().data or []
+    return {"suppliers": rows}
+
+
+@router.post("/sync-suppliers")
+def sync_suppliers() -> dict[str, Any]:
+    """Synchronisiert lieferanten.json → supplier_terms Tabelle."""
+    path = config.LIEFERANTEN_JSON
+    if not path.exists():
+        return {"success": False, "error": f"{path.name} nicht gefunden."}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    suppliers = data.get("lieferanten", {})
+    rows = [_map_supplier(name, raw) for name, raw in suppliers.items()]
+    result = upsert("supplier_terms", rows, on_conflict="name")
+    if result.get("success"):
+        return {"success": True, "count": result.get("count", len(rows)),
+                "suppliers": [r["name"] for r in rows]}
+    return {"success": False, "error": result.get("error")}
+
+
+@router.patch("/suppliers")
+def update_supplier(body: SupplierUpdate) -> dict[str, Any]:
+    """Aktualisiert einen Lieferanten (Versand, Freigrenze, Rabatt)."""
+    t = table("supplier_terms")
+    if t is None:
+        return {"success": False, "error": "Supabase nicht konfiguriert."}
+    patch: dict[str, Any] = {}
+    if body.shipping is not None:
+        patch["shipping"] = body.shipping
+    if body.free_from is not None:
+        patch["free_from"] = body.free_from
+    if body.discount is not None:
+        patch["discount"] = body.discount
+    if body.discount_tiers is not None:
+        patch["discount_tiers"] = body.discount_tiers
+        _update_json_supplier(body.name, "rabatt_stufen", body.discount_tiers)
+    if body.shipping_tiers is not None:
+        patch["shipping_tiers"] = body.shipping_tiers
+        _update_json_supplier(body.name, "porto_stufen", body.shipping_tiers)
+    if not patch:
+        return {"success": False, "error": "Keine Änderungen."}
+    t.update(patch).eq("name", body.name).execute()
+    return {"success": True}
+
+
+@router.get("/config")
+def get_config() -> dict[str, Any]:
+    """Liest Konfiguration (MwSt, Budget, Winkler-Toleranz)."""
+    data = _load_config()
+    winkler = data.get("winkler_bevorzugung", {})
+    return {
+        "mwst_satz": data.get("mwst_satz", 0.2),
+        "budget_netto": data.get("budget_netto", 1999),
+        "winkler_toleranz_prozent": winkler.get("toleranz_prozent", 10),
+    }
+
+
+@router.patch("/config")
+def update_config(body: ConfigUpdate) -> dict[str, Any]:
+    """Aktualisiert Konfiguration in lieferanten.json."""
+    data = _load_config()
+    if body.mwst_satz is not None:
+        data["mwst_satz"] = body.mwst_satz
+    if body.budget_netto is not None:
+        data["budget_netto"] = body.budget_netto
+    if body.winkler_toleranz_prozent is not None:
+        winkler = data.get("winkler_bevorzugung", {})
+        winkler["toleranz_prozent"] = body.winkler_toleranz_prozent
+        winkler["aktiv"] = True
+        winkler["hinweis"] = f"Winkler bevorzugt, wenn Preis höchstens {body.winkler_toleranz_prozent:g} % über dem günstigsten liegt (pro Artikel)."
+        data["winkler_bevorzugung"] = winkler
+    _save_config(data)
+    return {"success": True}
+
+
+@router.post("/import-master")
+def import_master() -> dict[str, Any]:
+    """Importiert Bestellung.xlsm → master_items (Gesamtliste aktualisieren)."""
+    path = config.PROJECT_DIR / "Bestellung.xlsm"
+    if not path.exists():
+        return {"success": False, "error": f"{path.name} nicht gefunden."}
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from import_master import main as _import
+    old_argv = sys.argv
+    sys.argv = ["import_master.py", str(path)]
+    try:
+        rc = _import()
+    finally:
+        sys.argv = old_argv
+    if rc == 0:
+        t = table("master_items")
+        count = 0
+        if t is not None:
+            r = t.select("id", count="exact").eq("user_id", "00000000-0000-0000-0000-000000000001").limit(1).execute()
+            count = r.count if hasattr(r, "count") else 0
+        return {"success": True, "count": count}
+    return {"success": False, "error": "Import fehlgeschlagen."}
+
+
+@router.get("/orders")
+def list_orders() -> dict[str, Any]:
+    """Listet Bestellhistorie."""
+    t = table("orders")
+    if t is None:
+        return {"orders": []}
+    rows = t.select("*").eq("user_id", "00000000-0000-0000-0000-000000000001").order("created_at", desc=True).limit(50).execute().data or []
+    out = []
+    for r in rows:
+        items = []
+        try:
+            snap = json.loads(r.get("pdf_path") or "{}")
+            items = snap.get("items", [])
+        except Exception:
+            pass
+        suppliers = sorted({it.get("shop", "") for it in items if it.get("shop")})
+        out.append({
+            "id": r.get("id"),
+            "date": r.get("created_at"),
+            "total": r.get("total_gross", 0),
+            "net": r.get("total_net", 0),
+            "status": r.get("status", ""),
+            "item_count": len(items),
+            "suppliers": suppliers,
+            "items": [{"title": it.get("title", ""), "shop": it.get("shop", ""),
+                       "article_number": it.get("article_number", ""),
+                       "quantity": it.get("quantity", 1),
+                       "price": it.get("price", 0),
+                       "line_total": it.get("line_total", 0),
+                       "quantity_text": it.get("quantity_text", ""),
+                       "image_url": it.get("image_url", ""),
+                       "color": it.get("color", "")} for it in items],
+        })
+    return {"orders": out}
+
+
+@router.delete("/orders/{order_id}")
+def delete_order(order_id: str) -> dict[str, Any]:
+    """Löscht eine Bestellung aus der Historie."""
+    t = table("orders")
+    if t is None:
+        return {"success": False, "error": "Supabase nicht konfiguriert."}
+    t.delete().eq("id", order_id).eq("user_id", "00000000-0000-0000-0000-000000000001").execute()
+    return {"success": True}
+
+
+@router.post("/dedup-master")
+def dedup_master() -> dict[str, Any]:
+    """Entfernt echte Duplikate (gleiche Artikelnummer + Lieferant), behält je eins."""
+    t = table("master_items")
+    if t is None:
+        return {"success": False, "error": "Supabase nicht konfiguriert."}
+    # Paginiert laden (Supabase max-rows ~1000 pro Query)
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        page = t.select("id,article_number,supplier").eq("user_id", SYS_USER) \
+            .order("id").range(offset, offset + 999).execute().data or []
+        rows.extend(page)
+        if len(page) < 1000:
+            break
+        offset += 1000
+    seen: set[tuple[str, str]] = set()
+    dup_ids: list[str] = []
+    for r in rows:
+        art = str(r.get("article_number") or "").strip().lower()
+        if not art:
+            continue
+        key = (art, str(r.get("supplier") or "").strip().lower())
+        if key in seen:
+            dup_ids.append(r["id"])
+        else:
+            seen.add(key)
+    for did in dup_ids:
+        t.delete().eq("id", did).eq("user_id", SYS_USER).execute()
+    return {"success": True, "removed": len(dup_ids)}

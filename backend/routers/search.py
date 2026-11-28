@@ -1,0 +1,159 @@
+"""Such-Endpunkt (Multi-Shop + Gesamtliste)."""
+from __future__ import annotations
+
+import re
+import time
+from typing import Any
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+from db import table
+from services.search_service import SearchService
+
+router = APIRouter(prefix="/api", tags=["search"])
+_service = SearchService()
+SYS_USER = "00000000-0000-0000-0000-000000000001"
+
+# Cache für master_items-Rohdaten (verhindert 2000-Zeilen-Load alle 2s pro Poll)
+_master_rows_cache: dict[str, Any] = {"ts": 0.0, "rows": None}
+_MASTER_CACHE_TTL = 60.0
+
+
+def _load_master_rows() -> list[dict]:
+    now = time.time()
+    rows = _master_rows_cache["rows"]
+    if rows is not None and now - _master_rows_cache["ts"] < _MASTER_CACHE_TTL:
+        return rows
+    t = table("master_items")
+    if t is None:
+        return []
+    # Paginiert laden (Supabase max-rows ~1000 pro Query)
+    all_rows: list[dict] = []
+    offset = 0
+    while True:
+        page = t.select("*").eq("user_id", SYS_USER).order("id").range(offset, offset + 999).execute().data or []
+        all_rows.extend(page)
+        if len(page) < 1000:
+            break
+        offset += 1000
+    _master_rows_cache["rows"] = all_rows
+    _master_rows_cache["ts"] = now
+    return all_rows
+
+
+class SearchRequest(BaseModel):
+    query: str
+
+
+def _norm(s: str) -> str:
+    s = (s or "").lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def _search_master(query: str, limit: int = 50) -> list[dict]:
+    """Durchsucht die Gesamtliste (master_items) nach Titel/Artikelnr/Eigener Bezeichnung."""
+    words = [w for w in _norm(query).split() if len(w) >= 3]
+    if not words:
+        return []
+    rows = _load_master_rows()
+    qn = _norm(query)
+    # Wort-Boundary-Muster pro Suchbegriff (verhindert "gel" in "gelb"/"kugel")
+    word_res = [re.compile(r"\b" + re.escape(w) + r"\b") for w in words]
+    qn_word = re.compile(r"\b" + re.escape(qn) + r"\b") if qn else None
+    scored = []
+    for r in rows:
+        hay = _norm(" ".join(str(r.get(k) or "") for k in ("title", "own_name", "article_number", "category")))
+        # Exakte Wort-Treffer (Boundary) zählen 100, Substring nur 5 (Fallback)
+        exact = sum(1 for wr in word_res if wr.search(hay))
+        substr = sum(1 for w in words if w in hay) - exact
+        matched = exact * 100 + substr * 5
+        if matched == 0:
+            continue
+        # +200 nur bei exaktem Wort-Treffer des Gesamt-Queries (nicht Substring)
+        if qn_word and qn_word.search(hay):
+            matched += 200
+        scored.append((matched, r))
+    scored.sort(key=lambda x: -x[0])
+    # Wenn es exakte Wort-Treffer gibt, Substring-Fallbacks (Score < 100) ausblenden
+    has_exact = any(s >= 100 for s, _ in scored)
+    if has_exact:
+        scored = [(s, r) for s, r in scored if s >= 100]
+    out = []
+    for score, r in scored[:limit]:
+        price = r.get("price")
+        out.append({
+            "shop": r.get("supplier") or "Gesamtliste",
+            "title": r.get("title") or r.get("own_name") or "",
+            "article_number": r.get("article_number") or "",
+            "price": float(price) if price is not None else None,
+            "image_url": r.get("image_url") or "",
+            "product_url": r.get("product_url") or "",
+            "score": float(score),
+            "quantity_text": r.get("pack_size") or "",
+            "category": r.get("category") or "",
+            "color": r.get("own_name") or "",
+            "source": "master",
+        })
+    return out
+
+
+@router.post("/search")
+def search(body: SearchRequest) -> dict:
+    query = body.query.strip()
+    if not query:
+        return {"query": query, "products": [], "duration": 0.0, "shop_counts": {}}
+    started = time.perf_counter()
+    master_products = _search_master(query)
+    for p in master_products:
+        p["in_master"] = True
+    duration = round(time.perf_counter() - started, 2)
+    counts: dict[str, int] = {}
+    for p in master_products:
+        counts[p.get("shop", "?")] = counts.get(p.get("shop", "?"), 0) + 1
+    # Online-Suche im Hintergrund starten
+    import worker
+    worker.enqueue_search(query)
+    return {
+        "query": query,
+        "products": master_products,
+        "duration": duration,
+        "shop_counts": counts,
+        "cached": False,
+        "online_pending": True,
+    }
+
+
+@router.get("/search-online")
+def search_online(query: str) -> dict:
+    """Holt Online-Suchergebnisse – auch Zwischenstände (pro Shop)."""
+    import worker
+    from routers.search import _search_master
+    result = worker.get_search_result(query)
+    master_products = _search_master(query)
+    for p in master_products:
+        p["in_master"] = True
+    master_arts = {(p.get("article_number") or "").strip().lower() for p in master_products if p.get("article_number")}
+    shop_products = [p for p in result.get("products", [])
+                     if (p.get("article_number") or "").strip().lower() not in master_arts]
+    # Relevanzfilter: nur Shop-Artikel, deren Titel einen Suchbegriff (Wort-Boundary) enthält
+    words = [w for w in _norm(query).split() if len(w) >= 3]
+    if words:
+        word_res = [re.compile(r"\b" + re.escape(w) + r"\b") for w in words]
+        shop_products = [p for p in shop_products
+                         if any(wr.search(_norm(p.get("title") or "")) for wr in word_res)]
+    for p in shop_products:
+        p["in_master"] = False
+    combined = master_products + shop_products
+    counts: dict[str, int] = {}
+    for p in combined:
+        counts[p.get("shop", "?")] = counts.get(p.get("shop", "?"), 0) + 1
+    return {
+        "done": result.get("done", False),
+        "refreshing": result.get("refreshing", False),
+        "products": combined,
+        "shop_counts": counts,
+        "shops_done": result.get("shops_done", []),
+        "shops_total": result.get("shops_total", 0),
+        "error": result.get("error"),
+    }

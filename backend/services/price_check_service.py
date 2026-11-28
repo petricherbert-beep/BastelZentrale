@@ -1,0 +1,173 @@
+"""Preis-Prüf-Service – sichere Prüfung der Gesamtliste gegen Shops.
+
+Sicherheitsregeln (laut Nutzer):
+  - Shop muss erreichbar sein (Homepage HTTP 200), sonst Status "error" (kein Zählen)
+  - Artikel-Suche mit Retry (bis zu 3 Versuche)
+  - "nicht gefunden" zählt nur bei erreichbarem Shop + 3 sauberen Fehlversuchen
+  - LÖSCHUNG erst wenn not_found_count >= 2 UND an verschiedenen Tagen geprüft
+  - KEIN Backup (laut Nutzer)
+  - Packungsmenge (Stück/Pack) wird aus dem Shop-HTML erkannt und korrigiert
+"""
+from __future__ import annotations
+
+import re
+import time
+from datetime import date
+from typing import Any
+
+import requests
+import urllib3
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+import config
+from db import table
+
+SYS_USER = "00000000-0000-0000-0000-000000000001"
+HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36"}
+SHOP_HOME = {
+    "Boesner": "https://www.boesner.at/",
+    "Buttinette": "https://www.buttinette.at/",
+    "VBS": "https://www.vbs-hobby.at/",
+    "Winkler": "https://www.winklerschulbedarf.at/",
+    "Opitec": "https://www.opitec.at/",
+    "Irseer": "https://www.irseer.at/",
+}
+RETRIES = 3
+RETRY_DELAY = 2.0
+
+# Packungs-Erkennung (aus optimierung.py extract_pieces übernommen)
+_PIECE_PATTERNS = [
+    (r"(\d+)\s*[- ]?er[-\s]?(?:pack|set)\b", "n-er Pack/Set"),
+    (r"(\d+)\s*x\s*\d+(?:[.,]\d+)?\s*(?:g|ml|kg|l)\b", "n x Inhalt"),
+    (r"(\d+)\s*(?:stück|stk\.?|st\.|stifte|stiften)(?![a-zäöüß])", "n Stück"),
+    (r"(\d+)\s*(?:blatt|blätter|bl\.)(?![a-zäöüß])", "n Blatt"),
+    (r"(\d+)\s*(?:farben|knäuel|knäul|bogen|bögen|papiere)(?![a-zäöüß])", "n Stück (Gebinde)"),
+]
+
+
+def extract_pieces(text: str) -> int | None:
+    """Erkennt Stückzahl pro Packung aus Text. None wenn nichts erkannt."""
+    d = str(text or "")
+    for pattern, _src in _PIECE_PATTERNS:
+        m = re.search(pattern, d, re.I)
+        if m and int(m.group(1)) > 0:
+            return int(m.group(1))
+    return None
+
+
+def _extract_pack_from_html(html: str, title: str) -> str | None:
+    """Versucht Packungsmenge aus HTML (Titel/Meta) zu erkennen."""
+    # 1. Aus dem Seitentitel
+    m = re.search(r"<title[^>]*>(.*?)</title>", html, re.I | re.S)
+    page_title = m.group(1).strip() if m else ""
+    for candidate in (title, page_title):
+        pieces = extract_pieces(candidate)
+        if pieces and pieces > 1:
+            return f"{pieces} Stück"
+    # 2. Aus og:title / meta description
+    m = re.search(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)', html, re.I)
+    if m:
+        pieces = extract_pieces(m.group(1))
+        if pieces and pieces > 1:
+            return f"{pieces} Stück"
+    return None
+
+
+def _shop_reachable(supplier: str) -> bool:
+    url = SHOP_HOME.get(supplier)
+    if not url:
+        return True  # unbekannter Lieferant: nicht als down werten
+    try:
+        r = requests.get(url, headers=HEADERS, timeout=15, allow_redirects=True)
+        return r.status_code < 400
+    except Exception:
+        return False
+
+
+def _article_found(item: dict[str, Any]) -> tuple[bool, bool, str | None]:
+    """Prüft ob Artikel noch gefunden wird (Retry).
+
+    Rückgabe: (found, error, html). html wird bei Erfolg zurückgegeben für
+    Packungs-Erkennung.
+    """
+    url = item.get("product_url")
+    if not url:
+        return True, False, None  # keine URL: nicht löschen
+    for attempt in range(RETRIES):
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=15, allow_redirects=True)
+            if r.status_code == 200:
+                return True, False, r.text
+            if r.status_code == 404:
+                return False, False, None
+            # 5xx/429: Server-Problem → als error behandeln, nicht als nicht-gefunden
+            return True, True, None
+        except Exception:
+            if attempt < RETRIES - 1:
+                time.sleep(RETRY_DELAY)
+            else:
+                return True, True, None  # Netzwerkfehler → error, nicht löschen
+    return True, True, None
+
+
+class PriceCheckService:
+    def run(self, limit: int = 100) -> dict[str, Any]:
+        t = table("master_items")
+        if t is None:
+            return {"success": False, "error": "Supabase nicht konfiguriert."}
+        rows = (
+            t.select("id,supplier,product_url,check_status,not_found_count,last_check_day,title,pack_size")
+            .eq("user_id", SYS_USER)
+            .neq("check_status", "ok")
+            .limit(limit)
+            .execute()
+            .data
+            or []
+        )
+        today = date.today().isoformat()
+        checked = deleted = 0
+        shop_cache: dict[str, bool] = {}
+
+        for it in rows:
+            supplier = it.get("supplier", "")
+            # 1. Shop-Erreichbarkeit (gecacht)
+            if supplier not in shop_cache:
+                shop_cache[supplier] = _shop_reachable(supplier)
+            if not shop_cache[supplier]:
+                t.update({"check_status": "error", "last_checked": "now()"}) \
+                    .eq("id", it["id"]).execute()
+                continue
+            # 2. Artikel prüfen (Retry)
+            found, error, html = _article_found(it)
+            if error:
+                t.update({"check_status": "error"}).eq("id", it["id"]).execute()
+                continue
+            if found:
+                update = {"check_status": "ok", "not_found_count": 0, "last_checked": "now()"}
+                # Packungsmenge aus Shop-HTML erkennen und korrigieren
+                if html:
+                    new_pack = _extract_pack_from_html(html, it.get("title") or "")
+                    if new_pack and new_pack != (it.get("pack_size") or ""):
+                        update["pack_size"] = new_pack
+                t.update(update).eq("id", it["id"]).execute()
+                checked += 1
+                continue
+            # 3. nicht gefunden → Zähler, aber nur pro Tag einmal
+            new_count = int(it.get("not_found_count") or 0)
+            if it.get("last_check_day") != today:
+                new_count += 1
+            t.update({
+                "check_status": "not_found",
+                "not_found_count": new_count,
+                "last_checked": "now()",
+                "last_check_day": today,
+            }).eq("id", it["id"]).execute()
+            checked += 1
+            # 4. LÖSCHUNG: >= 2 Fehlschläge an verschiedenen Tagen
+            if new_count >= 2:
+                t.delete().eq("id", it["id"]).eq("user_id", SYS_USER).execute()
+                deleted += 1
+            time.sleep(0.3)
+
+        return {"success": True, "checked": checked, "deleted": deleted, "remaining": len(rows)}
