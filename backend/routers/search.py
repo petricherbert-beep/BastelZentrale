@@ -17,7 +17,7 @@ SYS_USER = "00000000-0000-0000-0000-000000000001"
 
 # Cache für master_items-Rohdaten (verhindert 2000-Zeilen-Load alle 2s pro Poll)
 _master_rows_cache: dict[str, Any] = {"ts": 0.0, "rows": None}
-_MASTER_CACHE_TTL = 60.0
+_MASTER_CACHE_TTL = 300.0
 
 
 def _load_master_rows() -> list[dict]:
