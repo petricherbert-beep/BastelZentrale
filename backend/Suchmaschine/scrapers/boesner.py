@@ -619,6 +619,25 @@ class BoesnerScraper:
 
         soup = self.fetch(url)
 
+        # Bei Konfigurator-Seiten: Prüfen ob die Detailseite die korrekte Variante anzeigt
+        # (die über die group[]-URL angeforderte). Shopware zeigt auf der Detailseite
+        # oft eine Standard-Variante, nicht die über group[] angeforderte. In dem Fall
+        # darf die Artikelnummer der Detailseite NICHT übernommen werden, da sie dann
+        # zu einer anderen Variante gehört (z.B. Titel "40x50" + Artikelnummer ECOPXL6080=60x80).
+        variant_matches = True
+        if is_configurator:
+            requested_groups = {k: v for k, v in parse_qsl(parts.query) if k.startswith("group[")}
+            for select in soup.select("select[name^='group[']"):
+                field_name = select.get("name", "")
+                if field_name not in requested_groups:
+                    continue
+                selected_option = select.select_one("option[selected]")
+                if selected_option:
+                    selected_val = selected_option.get("value", "").strip()
+                    if selected_val and selected_val != requested_groups[field_name]:
+                        variant_matches = False
+                        break
+
         # Wenn eine Konfigurator-Seite nachgelagerte Farbpicker enthält (z.B. bei Stiften/Farben):
         if is_configurator and not is_real_sku:
             color_pickers = self.parse_color_variants(soup, url)
@@ -646,6 +665,14 @@ class BoesnerScraper:
                             expanded.append(detailed)
                     return expanded
 
+        # Wenn die Detailseite die korrekte Variante anzeigt: Titel von der Detailseite
+        # übernehmen (konsistent mit der Artikelnummer von der Detailseite).
+        detail_title = None
+        if is_configurator and variant_matches:
+            h1_node = soup.select_one("h1")
+            if h1_node:
+                detail_title = h1_node.get_text(" ", strip=True)
+
         # Artikelnummer aus Shopware Hidden Input, URL oder JS Variables
         article_number = None
         node = soup.select_one('input[name="sAdd"][value]')
@@ -664,9 +691,11 @@ class BoesnerScraper:
                     article_number = match.group(1).strip()
                     break
 
+        # Artikelnummer nur übernehmen, wenn die Detailseite die korrekte Variante anzeigt.
+        # Sonst variant.sku (interne Option-ID von der Listenseite) behalten.
         resolved_sku = (
             article_number
-            if is_configurator and article_number
+            if is_configurator and article_number and variant_matches
             else (variant.sku or article_number)
         )
 
@@ -717,15 +746,17 @@ class BoesnerScraper:
 
         v_img = variant.image_url or self.extract_image_url(soup, url)
 
-        return replace(
-            variant,
-            sku=resolved_sku,
-            url=url,
-            order_number=order_number,
-            price=price,
-            amount=final_amount,
-            image_url=v_img,
-        )
+        replace_kwargs = {
+            "sku": resolved_sku,
+            "url": url,
+            "order_number": order_number,
+            "price": price,
+            "amount": final_amount,
+            "image_url": v_img,
+        }
+        if detail_title:
+            replace_kwargs["name"] = detail_title
+        return replace(variant, **replace_kwargs)
 
     def parse_product(self, url: str, query: str = "") -> Product:
         """Liest Produkt und ermittelt Details für jede konkrete Variante."""
