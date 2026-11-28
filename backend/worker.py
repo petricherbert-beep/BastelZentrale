@@ -6,7 +6,9 @@ Queue gelegt und sequentiell abgearbeitet (kein Blocking der API).
 from __future__ import annotations
 
 import json
+import os
 import queue
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -37,7 +39,21 @@ def _wait_if_paused() -> None:
         time.sleep(0.2)
 
 # Persistenter Such-Cache (auf Platte, überlebt Server-Neustart)
-_CACHE_PATH = Path(__file__).parent / ".search_cache.json"
+def _pick_cache_path() -> Path:
+    env = os.environ.get("SEARCH_CACHE_PATH")
+    if env:
+        return Path(env)
+    p = Path(__file__).parent / ".search_cache.json"
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a", encoding="utf-8"):
+            pass
+        return p
+    except Exception:  # noqa: BLE001 – z. B. read-only FS (Render) -> /tmp
+        return Path(tempfile.gettempdir()) / "bastelzentrale_search_cache.json"
+
+
+_CACHE_PATH = _pick_cache_path()
 _CACHE_MAX = 200  # Obergrenze (älteste werden verdrängt); Einträge selbst dauerhaft
 _cache_lock = threading.Lock()
 
