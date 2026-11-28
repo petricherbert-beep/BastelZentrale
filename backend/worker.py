@@ -55,10 +55,18 @@ def _pick_cache_path() -> Path:
 
 _CACHE_PATH = _pick_cache_path()
 _CACHE_MAX = 200  # Obergrenze (älteste werden verdrängt); Einträge selbst dauerhaft
-_cache_lock = threading.Lock()
+_cache_lock = threading.RLock()
 
 
-def _load_cache() -> dict[str, dict[str, Any]]:
+def _sb_table():
+    try:
+        from db import table
+        return table("search_cache")
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _file_load() -> dict[str, dict[str, Any]]:
     try:
         with _cache_lock:
             if not _CACHE_PATH.exists():
@@ -69,17 +77,11 @@ def _load_cache() -> dict[str, dict[str, Any]]:
         return {}
 
 
-def _save_cache(query: str, entry: dict[str, Any]) -> None:
+def _file_save(query: str, entry: dict[str, Any]) -> None:
     try:
         with _cache_lock:
-            data = {}
-            if _CACHE_PATH.exists():
-                try:
-                    data = json.loads(_CACHE_PATH.read_text(encoding="utf-8"))
-                except Exception:  # noqa: BLE001
-                    data = {}
+            data = _file_load()
             data[query] = entry
-            # Auf max. _CACHE_MAX Einträge begrenzen (älteste zuerst)
             if len(data) > _CACHE_MAX:
                 keep = sorted(data.items(), key=lambda kv: kv[1].get("ts", 0))[-_CACHE_MAX:]
                 data = dict(keep)
@@ -88,13 +90,34 @@ def _save_cache(query: str, entry: dict[str, Any]) -> None:
         pass
 
 
+def _save_cache(query: str, entry: dict[str, Any]) -> None:
+    t = _sb_table()
+    if t is not None:
+        try:
+            t.upsert({"query": query, "payload": entry,
+                      "done": bool(entry.get("done"))}, on_conflict="query").execute()
+        except Exception:  # noqa: BLE001
+            pass
+    _file_save(query, entry)  # lokaler Fallback
+
+
 def _cache_get(query: str) -> dict[str, Any] | None:
-    entry = _load_cache().get(query)
-    if not entry:
-        return None
-    if not entry.get("done"):
-        return None
-    return entry
+    t = _sb_table()
+    if t is not None:
+        try:
+            rows = t.select("payload,done").eq("query", query).limit(1).execute().data or []
+            if rows and rows[0].get("done"):
+                p = rows[0].get("payload") or {}
+                if isinstance(p, str):
+                    p = json.loads(p)
+                if isinstance(p, dict) and p.get("done"):
+                    return p
+        except Exception:  # noqa: BLE001
+            pass
+    entry = _file_load().get(query)
+    if entry and entry.get("done"):
+        return entry
+    return None
 
 
 def _worker_loop() -> None:
