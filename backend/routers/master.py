@@ -84,6 +84,15 @@ def update_item(item_id: str, body: dict) -> dict:
     return {"success": True, "item": res.data[0] if res.data else None}
 
 
+@router.delete("/{item_id}")
+def delete_item(item_id: str) -> dict:
+    t = table("master_items")
+    if t is None:
+        return {"success": False, "error": "Supabase nicht konfiguriert."}
+    t.delete().eq("id", item_id).eq("user_id", SYS_USER).execute()
+    return {"success": True}
+
+
 @router.get("/categories")
 def categories() -> dict:
     t = table("master_items")
