@@ -720,6 +720,15 @@ async function loadSettings(){
       finally{dedup.disabled=false;dedup.textContent="Duplikate entfernen";}
     };
     actionRow.append(dedup);
+    const cc=node("button","","Such-Cache leeren");cc.style.cssText="height:36px;padding:0 16px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-weight:700;font-size:.8rem";
+    cc.onclick=async()=>{
+      if(!confirm("Such-Cache (Supabase-Tabelle search_cache) wirklich leeren? Alle zwischengespeicherten Suchergebnisse werden gelöscht."))return;
+      cc.disabled=true;cc.textContent="Leere …";
+      try{const d=await req("/api/settings/cache-clear",{method:"POST"});$("settings-status").textContent=`Such-Cache geleert (${d.removed} Einträge).`;}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+      finally{cc.disabled=false;cc.textContent="Such-Cache leeren";}
+    };
+    actionRow.append(cc);
     card.append(actionRow);
     cbox.append(card);
 

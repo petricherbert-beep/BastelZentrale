@@ -99,6 +99,30 @@ def _save_cache(query: str, entry: dict[str, Any]) -> None:
         except Exception:  # noqa: BLE001
             pass
     _file_save(query, entry)  # lokaler Fallback
+    _prune_old_cache()
+
+
+_prune_lock = threading.Lock()
+_last_prune = 0.0
+
+
+def _prune_old_cache(max_age_days: int = 30) -> None:
+    """Löscht Cache-Einträge älter als max_age_days (höchstens 1×/Stunde)."""
+    global _last_prune
+    now = time.time()
+    with _prune_lock:
+        if now - _last_prune < 3600:
+            return
+        _last_prune = now
+    t = _sb_table()
+    if t is None:
+        return
+    try:
+        import datetime
+        cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=max_age_days)
+        t.delete().lt("ts", cutoff.isoformat()).execute()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _cache_get(query: str) -> dict[str, Any] | None:

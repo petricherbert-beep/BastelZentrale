@@ -255,3 +255,24 @@ def dedup_master() -> dict[str, Any]:
     for did in dup_ids:
         t.delete().eq("id", did).eq("user_id", SYS_USER).execute()
     return {"success": True, "removed": len(dup_ids)}
+
+
+@router.post("/cache-clear")
+def cache_clear() -> dict[str, Any]:
+    """Leert den persistenten Such-Cache (Tabelle search_cache + Datei-Fallback)."""
+    removed = 0
+    t = table("search_cache")
+    if t is not None:
+        try:
+            res = t.delete().neq("query", "").execute()
+            removed = len(res.data or [])
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        import worker
+        worker._CACHE_PATH.write_text("{}", encoding="utf-8")
+        with worker._search_lock:
+            worker._search_results.clear()
+    except Exception:  # noqa: BLE001
+        pass
+    return {"success": True, "removed": removed}
