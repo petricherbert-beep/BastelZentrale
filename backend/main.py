@@ -37,6 +37,27 @@ def _start_worker() -> None:
     import worker
     worker.ensure_worker()
     worker.ensure_search_worker()
+    _start_keepalive()
+
+
+def _start_keepalive() -> None:
+    """Hält den Render-Free-Tier wach: alle 8 Min ein Self-Ping auf /health."""
+    import os
+    import threading
+    import time
+    import urllib.request
+
+    url = (os.environ.get("RENDER_EXTERNAL_URL") or "https://bastelzentrale.onrender.com").rstrip("/") + "/health"
+
+    def _loop() -> None:
+        while True:
+            time.sleep(8 * 60)
+            try:
+                urllib.request.urlopen(url, timeout=10).read()
+            except Exception:  # noqa: BLE001
+                pass
+
+    threading.Thread(target=_loop, daemon=True).start()
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
