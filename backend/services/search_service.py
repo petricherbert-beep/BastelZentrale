@@ -63,7 +63,7 @@ class SearchService:
         products = mod.search_all_shops(query)
         products = mod.deduplicate_products(products)
         products = mod.rank_products(products, query)
-        return [_product_to_dict(p) for p in products]
+        return [d for p in products if (d := _product_to_dict(p)) and _has_price(d)]
 
     def search_shop(self, query: str, shop_name: str) -> list[dict[str, Any]]:
         """Sucht nur in einem einzelnen Shop."""
@@ -71,13 +71,23 @@ class SearchService:
         for name, func in mod.SHOP_SEARCHES:
             if name == shop_name:
                 products = func(query)
-                return [_product_to_dict(p) for p in products]
+                return [d for p in products if (d := _product_to_dict(p)) and _has_price(d)]
         return []
 
     @property
     def shop_names(self) -> list[str]:
         mod = _load_module()
         return [name for name, _ in mod.SHOP_SEARCHES]
+
+
+def _has_price(d: dict[str, Any]) -> bool:
+    p = d.get("price")
+    if p is None:
+        return False
+    try:
+        return float(p) > 0
+    except (TypeError, ValueError):
+        return False
 
 
 def _product_to_dict(p: Any) -> dict[str, Any]:
