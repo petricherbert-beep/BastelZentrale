@@ -175,37 +175,41 @@ def _worker_loop() -> None:
                     svc = SearchService()
                     all_products: list[dict[str, Any]] = []
                     shops_done: list[str] = []
-                    shop_total = len(svc.shop_names)
-                    for shop_name in svc.shop_names:
-                        _wait_if_paused()  # pausieren, wenn Gesamtliste o.ä. aktiv ist
-                        try:
-                            shop_products = svc.search_shop(query, shop_name)
-                            all_products.extend(shop_products)
-                            shops_done.append(shop_name)
-                        except Exception:  # noqa: BLE001
-                            shops_done.append(shop_name)
-                        # Bei normaler Suche pro-Shop-Zwischenstand (inkrementell).
-                        # Bei Refresh (Cache sichtbar) NICHT schreiben -> kein Flattern.
-                        if not is_refresh:
-                            with _search_lock:
-                                _search_results[query] = {
-                                    "products": list(all_products),
-                                    "done": False,
-                                    "refreshing": True,
-                                    "shops_done": list(shops_done),
-                                    "shops_total": shop_total,
-                                }
-                        else:
-                            # Nur Fortschritt aktualisieren, Produkte (Cache) stehen lassen
-                            with _search_lock:
-                                prev = _search_results.get(query, {})
-                                _search_results[query] = {
-                                    **prev,
-                                    "done": True,
-                                    "refreshing": True,
-                                    "shops_done": list(shops_done),
-                                    "shops_total": shop_total,
-                                }
+                    shop_names = svc.shop_names
+                    shop_total = len(shop_names)
+                    from concurrent.futures import ThreadPoolExecutor, as_completed
+                    with ThreadPoolExecutor(max_workers=min(6, shop_total or 1)) as ex:
+                        futs = {ex.submit(svc.search_shop, query, name): name for name in shop_names}
+                        for fut in as_completed(futs):
+                            name = futs[fut]
+                            _wait_if_paused()  # pausieren, wenn Gesamtliste o.ä. aktiv ist
+                            try:
+                                all_products.extend(fut.result())
+                            except Exception:  # noqa: BLE001
+                                pass
+                            shops_done.append(name)
+                            # Bei normaler Suche pro-Shop-Zwischenstand (inkrementell).
+                            # Bei Refresh (Cache sichtbar) NICHT schreiben -> kein Flattern.
+                            if not is_refresh:
+                                with _search_lock:
+                                    _search_results[query] = {
+                                        "products": list(all_products),
+                                        "done": False,
+                                        "refreshing": True,
+                                        "shops_done": list(shops_done),
+                                        "shops_total": shop_total,
+                                    }
+                            else:
+                                # Nur Fortschritt aktualisieren, Produkte (Cache) stehen lassen
+                                with _search_lock:
+                                    prev = _search_results.get(query, {})
+                                    _search_results[query] = {
+                                        **prev,
+                                        "done": True,
+                                        "refreshing": True,
+                                        "shops_done": list(shops_done),
+                                        "shops_total": shop_total,
+                                    }
                     # Fertig: Preise frisch, nicht mehr gefundene Artikel sind raus
                     with _search_lock:
                         _search_results[query] = {
