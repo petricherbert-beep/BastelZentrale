@@ -1,7 +1,10 @@
 """Gesamtliste-Endpunkt (master_items, scrollbar, paginiert)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+import io
+
+from fastapi import APIRouter, Query, Response
+from openpyxl import Workbook
 from pydantic import BaseModel
 
 from db import table
@@ -91,6 +94,38 @@ def delete_item(item_id: str) -> dict:
         return {"success": False, "error": "Supabase nicht konfiguriert."}
     t.delete().eq("id", item_id).eq("user_id", SYS_USER).execute()
     return {"success": True}
+
+
+@router.get("/export.xlsx")
+def export_xlsx() -> Response:
+    t = table("master_items")
+    rows: list[dict] = []
+    if t is not None:
+        off = 0
+        while True:
+            batch = (t.select("*").eq("user_id", SYS_USER)
+                     .order("category").order("own_name").order("id")
+                     .range(off, off + 499).execute().data or [])
+            rows += batch
+            if len(batch) < 500:
+                break
+            off += 500
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Gesamtliste"
+    ws.append(["Kategorie", "Eigene Bezeichnung", "Titel", "Artikelnummer",
+               "Lieferant", "Preis (€)", "Verpackungsmenge", "Produkt-URL", "Bild-URL"])
+    for r in rows:
+        ws.append([r.get("category", ""), r.get("own_name", ""), r.get("title", ""),
+                   r.get("article_number", ""), r.get("supplier", ""), r.get("price"),
+                   r.get("pack_size", ""), r.get("product_url", ""), r.get("image_url", "")])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="Gesamtliste.xlsx"'},
+    )
 
 
 @router.get("/categories")

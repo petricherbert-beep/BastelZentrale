@@ -173,6 +173,7 @@ button,input { font:inherit; }
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button id="master-img-btn" class="ghost" type="button">Bilder laden (alle)</button>
         <button id="master-check-btn" class="ghost" type="button">Preis-Prüfung</button>
+        <button id="master-xlsx-btn" class="ghost" type="button">Als XLSX laden</button>
         <select id="master-cat" style="height:38px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:#fff"></select>
       </div>
     </div>
@@ -667,6 +668,7 @@ $("master-check-btn").onclick=async()=>{
   }catch(e){$("master-status").textContent="Fehler: "+e.message;}
   finally{btn.disabled=false;btn.textContent="Preis-Prüfung";}
 };
+$("master-xlsx-btn").onclick=()=>{ window.location.href="/api/master-items/export.xlsx"; };
 async function loadSettings(){
   try{
     const cfg=await req("/api/settings/config");
