@@ -236,9 +236,14 @@ class BoesnerScraper:
         for v in variants:
             v_amounts = cls.extract_amounts(v.amount or "")
             quantities = v_amounts or desc_amounts or ([v.amount] if v.amount else [])
-            v_title_part = v.name if "cm" in v.name.lower() or not re.search(r"\d+\s*[x×]\s*\d+", v.name) else f"{v.name} cm"
-            title = f"{name} ({v_title_part})" if v.name and f"({v_title_part})" not in name else name
             art_no = v.order_number if v.order_number else (v.sku if v.sku and not v.sku.isdigit() else None)
+            # Größe aus Artikelnummer ableiten (z.B. ECOPXL6080 -> 60 x 80 cm),
+            # da das Select-Label (v.name) von Boesner nicht immer zur echten
+            # Artikelnummer passt. Die Artikelnummer kommt von der Detailseite
+            # und ist die zuverlässigere Quelle.
+            order_size = cls._size_from_article_number(art_no) if art_no else None
+            v_title_part = order_size or (v.name if "cm" in v.name.lower() or not re.search(r"\d+\s*[x×]\s*\d+", v.name) else f"{v.name} cm")
+            title = f"{name} ({v_title_part})" if v_title_part and f"({v_title_part})" not in name else name
             results.append(ModelProduct(
                 shop="Boesner",
                 title=title,
@@ -249,6 +254,17 @@ class BoesnerScraper:
                 quantities=quantities,
             ))
         return results
+
+    @staticmethod
+    def _size_from_article_number(art_no: str | None) -> str | None:
+        """Extrahiert LxB-Größe aus Boesner-Artikelnummer (z.B. ECOPXL6080 -> '60 x 80 cm')."""
+        if not art_no:
+            return None
+        m = re.search(r"(\d{2,3})(\d{2,3})$", art_no)
+        if not m:
+            return None
+        w, h = m.group(1), m.group(2)
+        return f"{w} x {h} cm"
 
     def fetch(self, url: str) -> BeautifulSoup:
         response = self._get_session().get(
