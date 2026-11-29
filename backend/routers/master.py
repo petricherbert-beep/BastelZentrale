@@ -171,14 +171,21 @@ def export_xlsx() -> Response:
         cprice = ws.cell(row=i, column=6, value=price); cprice.number_format = eur
         ws.cell(row=i, column=7, value=qty)
         ctot = ws.cell(row=i, column=8, value=total); ctot.number_format = eur
-        # Bild (Spalte 9) eingebettet
+        # Bild (Spalte 9) eingebettet – Seitenverhältnis beibehalten
         img_url = r.get("image_url")
         if img_url and str(img_url).startswith("http"):
             try:
-                data = requests.get(img_url, timeout=6).content
+                from PIL import Image as PILImage
+                data = requests.get(img_url, timeout=10, headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                                  "(KHTML, like Gecko) Chrome/120 Safari/537.36",
+                }).content
+                im = PILImage.open(io.BytesIO(data))
+                w, h = im.size
+                scale = 64 / max(w, h) if max(w, h) else 1
                 img = XLImage(io.BytesIO(data))
-                img.width = 64
-                img.height = 64
+                img.width = max(1, int(w * scale))
+                img.height = max(1, int(h * scale))
                 ws.add_image(img, f"I{i}")
                 ws.row_dimensions[i].height = 50
             except Exception:  # noqa: BLE001
