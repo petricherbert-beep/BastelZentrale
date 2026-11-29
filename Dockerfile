@@ -8,7 +8,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt /app/backend/requirements.txt
-RUN pip install --no-cache-dir -r /app/backend/requirements.txt \
+RUN python -m pip install --no-cache-dir -r /app/backend/requirements.txt \
     && python -m playwright install --with-deps chromium
 
 # App + Daten (Suchmaschine, .xlsm, static)
