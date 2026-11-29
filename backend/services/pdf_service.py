@@ -96,29 +96,37 @@ def _title_bar(text: str) -> Table:
     return t
 
 
+_MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni",
+           "Juli", "August", "September", "Oktober", "November", "Dezember"]
+
+
+def _supplier_title(sup: str) -> str:
+    import datetime
+    now = datetime.datetime.now()
+    return f"{SUPPLIER_TITLE.get(sup, sup)} {_MONTHS[now.month - 1]} {now.year}"
+
+
 def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=12*mm, bottomMargin=12*mm,
                             leftMargin=15*mm, rightMargin=15*mm)
-    title = SUPPLIER_TITLE.get(sup, sup)
-    story = [_title_bar(title), Spacer(1, 6*mm)]
+    story = [_title_bar(_supplier_title(sup)), Spacer(1, 6*mm)]
 
-    data = [[Paragraph("Artikelnummer", _H), Paragraph("Bezeichnung", _H),
-             Paragraph("Anzahl", _HC), Paragraph(" Preis/Stück ", _HR),
-             Paragraph(" Gesamtpreis ", _HR)]]
+    # Header + Zellen als Plain-Strings (kein Umbruch); nur Bezeichnung als Paragraph
+    data = [["Artikelnummer", "Bezeichnung", "Anzahl", "Preis/Stück", "Gesamtpreis"]]
     for it in items:
         data.append([
-            Paragraph(it["article_number"], _N),
+            it["article_number"],
             Paragraph(it["title"][:70], _N),
-            Paragraph(str(it["quantity"]), _HC),
-            Paragraph(_eur(it["unit_price"]), _NR),
-            Paragraph(_eur(it["line_total"]), _NR),
+            str(it["quantity"]),
+            _eur(it["unit_price"]),
+            _eur(it["line_total"]),
         ])
     subtotal = round(sum(it["line_total"] for it in items), 2)
-    data.append(["", "", "", Paragraph("Gesamtsumme", _HR), Paragraph(_eur(subtotal), _HR)])
+    data.append(["", "", "", "Gesamtsumme", _eur(subtotal)])
 
-    tbl = Table(data, colWidths=[24*mm, 82*mm, 14*mm, 28*mm, 28*mm], repeatRows=1)
-    style = [
+    tbl = Table(data, colWidths=[30*mm, 78*mm, 16*mm, 28*mm, 28*mm], repeatRows=1)
+    tbl.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
         ("FONTSIZE", (0, 0), (-1, -1), 10),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#BFBFBF")),
@@ -126,9 +134,11 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
         ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.black),
+        ("ALIGN", (2, 0), (2, -1), "CENTER"),
+        ("ALIGN", (3, 0), (4, -1), "RIGHT"),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTNAME", (3, -1), (4, -1), "Helvetica-Bold"),
-    ]
-    tbl.setStyle(TableStyle(style))
+    ]))
     story.append(tbl)
     doc.build(story)
     return buf.getvalue()
