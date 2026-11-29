@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import zipfile
+import datetime
 from typing import Any
 
 from reportlab.lib import colors
@@ -148,7 +149,8 @@ def _build_gesamt(items: list[dict[str, Any]]) -> bytes:
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=12*mm, bottomMargin=12*mm,
                             leftMargin=15*mm, rightMargin=15*mm)
-    story = [Paragraph("Gesamtbestellung", _H), Spacer(1, 6*mm)]
+    story = [Paragraph(f"Gesamtbestellung {_MONTHS[datetime.datetime.now().month - 1]} "
+                       f"{datetime.datetime.now().year}", _H), Spacer(1, 6*mm)]
 
     by_sup: dict[str, float] = {}
     for it in items:
