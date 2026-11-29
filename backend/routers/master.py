@@ -98,6 +98,14 @@ def delete_item(item_id: str) -> dict:
 
 @router.get("/export.xlsx")
 def export_xlsx() -> Response:
+    import datetime
+    import hashlib
+
+    import requests
+    from openpyxl.drawing.image import Image as XLImage
+    from openpyxl.styles import Font, Alignment
+    from openpyxl.utils import get_column_letter
+
     t = table("master_items")
     rows: list[dict] = []
     if t is not None:
@@ -110,15 +118,83 @@ def export_xlsx() -> Response:
             if len(batch) < 500:
                 break
             off += 500
+
+    # Warenkorb-Mengen je Artikel (cart_key) laden
+    qty_map: dict[str, int] = {}
+    ct = table("cart_items")
+    if ct is not None:
+        for c in (ct.select("*").eq("user_id", SYS_USER).execute().data or []):
+            p = c.get("product") or {}
+            raw = "|".join((str(p.get("shop", "")), str(p.get("product_url", "")),
+                            str(p.get("article_number", "")), str(p.get("title", "")))).lower().encode("utf-8")
+            key = hashlib.sha1(raw).hexdigest()[:16]
+            qty_map[key] = int(c.get("quantity", 1))
+
+    def _fmt_dt(v) -> str:
+        if not v:
+            return ""
+        try:
+            return datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).strftime("%d.%m.%y %H:%M")
+        except Exception:  # noqa: BLE001
+            return str(v)[:16]
+
+    header = ["Kategorie", "Eigene Bezeichnung", "Shopbezeichnung", "Artikelnummer",
+              "Lieferant", "Preis aktuell", "Anzahl", "Preis gesamt", "Bild",
+              "Aktualisiert", "Preis_alt", "Preisänderung", "URL", "Status", "Packungsmenge"]
     wb = Workbook()
     ws = wb.active
     ws.title = "Gesamtliste"
-    ws.append(["Kategorie", "Eigene Bezeichnung", "Titel", "Artikelnummer",
-               "Lieferant", "Preis (€)", "Verpackungsmenge", "Produkt-URL", "Bild-URL"])
-    for r in rows:
-        ws.append([r.get("category", ""), r.get("own_name", ""), r.get("title", ""),
-                   r.get("article_number", ""), r.get("supplier", ""), r.get("price"),
-                   r.get("pack_size", ""), r.get("product_url", ""), r.get("image_url", "")])
+    ws.append(header)
+    for c in ws[1]:
+        c.font = Font(bold=True)
+        c.alignment = Alignment(horizontal="center")
+
+    eur = '#,##0.00 " €"'
+    chg = '+#,##0.00;-#,##0.00'
+    for i, r in enumerate(rows, start=2):
+        price = r.get("price")
+        price = float(price) if price is not None else 0.0
+        price_old = r.get("price_old")
+        price_old = float(price_old) if price_old is not None else None
+        raw = "|".join((str(r.get("supplier", "")), str(r.get("product_url", "")),
+                        str(r.get("article_number", "")), str(r.get("title", "")))).lower().encode("utf-8")
+        qty = qty_map.get(hashlib.sha1(raw).hexdigest()[:16], 0)
+        total = round(price * qty, 2)
+        change = round(price - price_old, 2) if price_old is not None else None
+        nfc = int(r.get("not_found_count") or 0)
+        status = "ok" if nfc <= 0 else f"nicht gefunden ({nfc})"
+        ws.cell(row=i, column=1, value=r.get("category", ""))
+        ws.cell(row=i, column=2, value=r.get("own_name", ""))
+        ws.cell(row=i, column=3, value=r.get("title", ""))
+        ws.cell(row=i, column=4, value=r.get("article_number", ""))
+        ws.cell(row=i, column=5, value=r.get("supplier", ""))
+        cprice = ws.cell(row=i, column=6, value=price); cprice.number_format = eur
+        ws.cell(row=i, column=7, value=qty)
+        ctot = ws.cell(row=i, column=8, value=total); ctot.number_format = eur
+        # Bild (Spalte 9) eingebettet
+        img_url = r.get("image_url")
+        if img_url and str(img_url).startswith("http"):
+            try:
+                data = requests.get(img_url, timeout=6).content
+                img = XLImage(io.BytesIO(data))
+                img.width = 64
+                img.height = 64
+                ws.add_image(img, f"I{i}")
+                ws.row_dimensions[i].height = 50
+            except Exception:  # noqa: BLE001
+                pass
+        ws.cell(row=i, column=10, value=_fmt_dt(r.get("price_updated_at")))
+        cold = ws.cell(row=i, column=11, value=price_old); cold.number_format = eur
+        cchg = ws.cell(row=i, column=12, value=change); cchg.number_format = chg
+        ws.cell(row=i, column=13, value=r.get("product_url", ""))
+        ws.cell(row=i, column=14, value=status)
+        ws.cell(row=i, column=15, value=r.get("pack_size", ""))
+
+    widths = [14, 18, 34, 14, 12, 12, 8, 13, 12, 16, 11, 12, 40, 16, 14]
+    for idx, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(idx)].width = w
+    ws.freeze_panes = "A2"
+
     buf = io.BytesIO()
     wb.save(buf)
     return Response(
