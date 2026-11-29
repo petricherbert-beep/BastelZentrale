@@ -205,12 +205,14 @@ def export_zip() -> bytes:
     for it in items:
         by_sup.setdefault(it["supplier"], []).append(it)
 
+    now = datetime.datetime.now()
+    ym = f"{_MONTHS[now.month - 1]}_{now.year}"
     zbuf = io.BytesIO()
     with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("Gesamtbestellung.pdf", _build_gesamt(items))
+        z.writestr(f"Gesamtbestellung_{ym}.pdf", _build_gesamt(items))
         ordered = [s for s in SUPPLIER_ORDER if s in by_sup]
         ordered += [s for s in sorted(by_sup) if s not in SUPPLIER_ORDER]
         for sup in ordered:
-            z.writestr(f"Bestellung_{sup.replace(' ', '_')}.pdf",
+            z.writestr(f"Bestellung_{sup.replace(' ', '_')}_{ym}.pdf",
                        _build_supplier(sup, by_sup[sup]))
     return zbuf.getvalue()
