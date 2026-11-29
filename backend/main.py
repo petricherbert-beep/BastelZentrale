@@ -76,7 +76,7 @@ def _start_scheduler() -> None:
             time.sleep(max(1.0, (run - now).total_seconds()))
             try:
                 import worker
-                worker.enqueue({"kind": "price_check", "limit": 100000})
+                worker.enqueue({"kind": "price_check", "limit": 100000, "all": True})
             except Exception:  # noqa: BLE001
                 pass
             time.sleep(3 * 24 * 3600)  # alle 3 Tage

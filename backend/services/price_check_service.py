@@ -112,19 +112,15 @@ def _article_found(item: dict[str, Any]) -> tuple[bool, bool, str | None]:
 
 
 class PriceCheckService:
-    def run(self, limit: int = 100) -> dict[str, Any]:
+    def run(self, limit: int = 100, all_items: bool = False) -> dict[str, Any]:
         t = table("master_items")
         if t is None:
             return {"success": False, "error": "Supabase nicht konfiguriert."}
-        rows = (
-            t.select("id,supplier,product_url,check_status,not_found_count,last_check_day,title,pack_size")
-            .eq("user_id", SYS_USER)
-            .neq("check_status", "ok")
-            .limit(limit)
-            .execute()
-            .data
-            or []
-        )
+        q = (t.select("id,supplier,product_url,check_status,not_found_count,last_check_day,title,pack_size")
+             .eq("user_id", SYS_USER))
+        if not all_items:
+            q = q.neq("check_status", "ok")
+        rows = q.limit(limit).execute().data or []
         today = date.today().isoformat()
         checked = deleted = 0
         shop_cache: dict[str, bool] = {}

@@ -190,7 +190,7 @@ def _worker_loop() -> None:
                     _stats["images"] += res.get("downloaded", 0)
             elif kind == "price_check":
                 svc = PriceCheckService()
-                res = svc.run(limit=int(job.get("limit", 100)))
+                res = svc.run(limit=int(job.get("limit", 100)), all_items=bool(job.get("all", False)))
                 with _lock:
                     _stats["price_checks"] += res.get("checked", 0)
                     _stats["deleted"] += res.get("deleted", 0)
