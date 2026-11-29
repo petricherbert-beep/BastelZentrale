@@ -38,6 +38,7 @@ def _start_worker() -> None:
     worker.ensure_worker()
     worker.ensure_search_worker()
     _start_keepalive()
+    _start_scheduler()
 
 
 def _start_keepalive() -> None:
@@ -56,6 +57,29 @@ def _start_keepalive() -> None:
                 urllib.request.urlopen(url, timeout=10).read()
             except Exception:  # noqa: BLE001
                 pass
+
+    threading.Thread(target=_loop, daemon=True).start()
+
+
+def _start_scheduler() -> None:
+    """Preis-Update alle 3 Tage nachts (02:00) – nur sinnvoll auf Always-on-Hosts."""
+    import datetime
+    import threading
+    import time
+
+    def _loop() -> None:
+        while True:
+            now = datetime.datetime.now()
+            run = now.replace(hour=2, minute=0, second=0, microsecond=0)
+            if run <= now:
+                run += datetime.timedelta(days=1)
+            time.sleep(max(1.0, (run - now).total_seconds()))
+            try:
+                import worker
+                worker.enqueue({"kind": "price_check", "limit": 100000})
+            except Exception:  # noqa: BLE001
+                pass
+            time.sleep(3 * 24 * 3600)  # alle 3 Tage
 
     threading.Thread(target=_loop, daemon=True).start()
 
