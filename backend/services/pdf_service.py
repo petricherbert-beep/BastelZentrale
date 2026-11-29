@@ -1,10 +1,11 @@
 """PDF-Service – Export als ZIP: Gesamtbestellung + je Lieferant ein PDF.
 
-Layout analog Bestellung.xlsm:
-  - Bestellung_<Lieferant>.pdf: Titel = Lieferant, Tabelle
-    (Artikelnummer | Bezeichnung | Anzahl | Preis/Stück | Gesamtpreis), Gesamtsumme.
-  - Gesamtbestellung.pdf: Übersicht je Lieferant, Gesamtpreis (Brutto),
-    Minus 6 % Rabatt Winkler, Brutto, Netto.
+1:1-Nachbau von Bestellung.xlsm:
+  - Lieferanten-PDF: gelber Titelbalken (A1:E1 verbunden), Kopfzeile
+    Artikelnummer | Bezeichnung | Anzahl | Preis/Stück | Gesamtpreis,
+    Positionen, Gesamtsumme (Label in Spalte D, Wert in E).
+  - Gesamtbestellung: Übersicht (Label A, Wert C) + Gesamtpreis (Brutto),
+    Minus 6 % Rabatt Winkler, Brutto, Netto (Werte in C, Einheit in D).
 """
 from __future__ import annotations
 
@@ -25,16 +26,21 @@ from db import table
 SYS_USER = "00000000-0000-0000-0000-000000000001"
 
 _STYLES = getSampleStyleSheet()
-_H1 = ParagraphStyle("H1", parent=_STYLES["Heading1"], fontSize=20, spaceAfter=12,
-                     textColor=colors.HexColor("#0f766e"))
-_NORM = ParagraphStyle("N", parent=_STYLES["Normal"], fontSize=9, leading=12)
-_BOLD = ParagraphStyle("B", parent=_STYLES["Normal"], fontSize=10, leading=13)
+_TITLE = ParagraphStyle("T", parent=_STYLES["Normal"], fontName="Helvetica-Bold",
+                        fontSize=11, leading=14, alignment=1, textColor=colors.black)
+_H = ParagraphStyle("H", parent=_STYLES["Normal"], fontName="Helvetica-Bold",
+                    fontSize=11, leading=14, textColor=colors.black)
+_N = ParagraphStyle("N", parent=_STYLES["Normal"], fontName="Helvetica",
+                    fontSize=11, leading=14, textColor=colors.HexColor("#0D0D0D"))
+_NR = ParagraphStyle("NR", parent=_N, alignment=2)
+_HC = ParagraphStyle("HC", parent=_H, alignment=1)
+_HR = ParagraphStyle("HR", parent=_H, alignment=2)
 
-# Lieferanten-Reihenfolge + Anzeigenamen (wie in Bestellung.xlsm)
 SUPPLIER_ORDER = ["Winkler", "Opitec", "Boesner", "VBS", "Irseer", "Buttinette"]
-SUPPLIER_GES = {"Irseer": "IrseerKreis"}            # Name in der Gesamt-Übersicht
-SUPPLIER_TITLE = {"Irseer": "Irseer Kreisversand",  # Titel im Lieferanten-PDF
-                  "Boesner": "Bösner"}
+SUPPLIER_GES = {"Irseer": "IrseerKreis"}
+SUPPLIER_TITLE = {"Irseer": "Irseer Kreisversand", "Boesner": "Bösner"}
+
+_EUR = '#,##0.00 " €"'
 
 
 def _eur(v: float | None) -> str:
@@ -81,79 +87,76 @@ def _load_cart() -> list[dict[str, Any]]:
     return items
 
 
-def _supplier_table(items: list[dict[str, Any]]) -> Table:
-    data = [["Artikelnummer", "Bezeichnung", "Anzahl", "Preis/Stück", "Gesamtpreis"]]
-    for it in items:
-        data.append([
-            it["article_number"],
-            Paragraph(it["title"][:70], _NORM),
-            str(it["quantity"]),
-            _eur(it["unit_price"]),
-            _eur(it["line_total"]),
-        ])
-    tbl = Table(data, colWidths=[24*mm, 72*mm, 16*mm, 26*mm, 26*mm], repeatRows=1)
-    tbl.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f766e")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#dce3ec")),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-        ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+def _title_bar(text: str) -> Table:
+    t = Table([[Paragraph(text, _TITLE)]], colWidths=[180*mm])
+    t.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFFF00")),
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.black),
     ]))
-    return tbl
+    return t
 
 
 def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=15*mm, bottomMargin=15*mm,
+    doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=12*mm, bottomMargin=12*mm,
                             leftMargin=15*mm, rightMargin=15*mm)
     title = SUPPLIER_TITLE.get(sup, sup)
-    story = [Paragraph(title, _H1), Spacer(1, 4*mm)]
-    story.append(_supplier_table(items))
+    story = [_title_bar(title), Spacer(1, 6*mm)]
+
+    data = [[Paragraph("Artikelnummer", _H), Paragraph("Bezeichnung", _H),
+             Paragraph("Anzahl", _HC), Paragraph(" Preis/Stück ", _HR),
+             Paragraph(" Gesamtpreis ", _HR)]]
+    for it in items:
+        data.append([
+            Paragraph(it["article_number"], _N),
+            Paragraph(it["title"][:70], _N),
+            Paragraph(str(it["quantity"]), _HC),
+            Paragraph(_eur(it["unit_price"]), _NR),
+            Paragraph(_eur(it["line_total"]), _NR),
+        ])
     subtotal = round(sum(it["line_total"] for it in items), 2)
-    story.append(Spacer(1, 6*mm))
-    summary = Table([["Gesamtsumme", _eur(subtotal)]],
-                    colWidths=[120*mm, 40*mm])
-    summary.setStyle(TableStyle([
-        ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 10),
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#d9f2ee")),
-        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#0f766e")),
-        ("ALIGN", (1, 0), (1, 0), "RIGHT"),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-    ]))
-    story.append(summary)
+    data.append(["", "", "", Paragraph("Gesamtsumme", _HR), Paragraph(_eur(subtotal), _HR)])
+
+    tbl = Table(data, colWidths=[26*mm, 90*mm, 16*mm, 26*mm, 22*mm], repeatRows=1)
+    style = [
+        ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
+        ("FONTSIZE", (0, 0), (-1, -1), 11),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#BFBFBF")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.black),
+        ("FONTNAME", (3, -1), (4, -1), "Helvetica-Bold"),
+    ]
+    tbl.setStyle(TableStyle(style))
+    story.append(tbl)
     doc.build(story)
     return buf.getvalue()
 
 
 def _build_gesamt(items: list[dict[str, Any]]) -> bytes:
     buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=15*mm, bottomMargin=15*mm,
+    doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=12*mm, bottomMargin=12*mm,
                             leftMargin=15*mm, rightMargin=15*mm)
-    story = [Paragraph("Gesamtbestellung", _H1), Spacer(1, 4*mm)]
+    story = [Paragraph("Gesamtbestellung", _H), Spacer(1, 6*mm)]
 
     by_sup: dict[str, float] = {}
     for it in items:
         by_sup[it["supplier"]] = round(by_sup.get(it["supplier"], 0.0) + it["line_total"], 2)
 
-    # Übersicht je Lieferant (in fester Reihenfolge, fehlende = 0)
+    # Übersicht: Label in A, Wert in C (B leer)
     rows = []
     for sup in SUPPLIER_ORDER:
-        label = SUPPLIER_GES.get(sup, sup)
-        rows.append([label, _eur(by_sup.get(sup, 0.0))])
-    overview = Table(rows, colWidths=[120*mm, 40*mm])
-    overview.setStyle(TableStyle([
-        ("FONTSIZE", (0, 0), (-1, -1), 9),
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#dce3ec")),
-        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        rows.append([Paragraph(SUPPLIER_GES.get(sup, sup), _N), "",
+                     Paragraph(_eur(by_sup.get(sup, 0.0)), _NR)])
+    ov = Table(rows, colWidths=[70*mm, 8*mm, 30*mm])
+    ov.setStyle(TableStyle([
+        ("FONTSIZE", (0, 0), (-1, -1), 11),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
     ]))
-    story.append(overview)
+    story.append(ov)
     story.append(Spacer(1, 6*mm))
 
     total = round(sum(by_sup.values()), 2)
@@ -163,22 +166,19 @@ def _build_gesamt(items: list[dict[str, Any]]) -> bytes:
     net = round(after / 1.2, 2)
 
     summary = [
-        ["Gesamtpreis:", _eur(total), "Brutto"],
-        ["Minus 6% Rabatt Winkler", _eur(rabatt), ""],
-        ["", _eur(after), "Brutto"],
-        ["", _eur(net), "Netto"],
+        [Paragraph("Gesamtpreis:", _H), "", Paragraph(_eur(total), _NR), Paragraph("Brutto", _N)],
+        [Paragraph("Minus 6% Rabatt Winkler", _N), "", Paragraph(_eur(rabatt), _NR), ""],
+        ["", "", Paragraph(_eur(after), _NR), Paragraph("Brutto", _N)],
+        ["", "", Paragraph(_eur(net), _NR), Paragraph("Netto", _N)],
     ]
-    st = Table(summary, colWidths=[70*mm, 30*mm, 20*mm])
+    st = Table(summary, colWidths=[70*mm, 8*mm, 30*mm, 20*mm])
     st.setStyle(TableStyle([
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTNAME", (0, 2), (-1, 3), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 10),
-        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
-        ("ALIGN", (2, 0), (2, -1), "LEFT"),
-        ("LINEABOVE", (0, 0), (-1, 0), 0.5, colors.HexColor("#0f766e")),
-        ("LINEBELOW", (0, 3), (-1, 3), 0.5, colors.HexColor("#0f766e")),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ("FONTSIZE", (0, 0), (-1, -1), 11),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 3),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("LINEABOVE", (0, 0), (-1, 0), 0.8, colors.black),
+        ("LINEBELOW", (0, 3), (-1, 3), 0.8, colors.black),
     ]))
     story.append(st)
     doc.build(story)
@@ -186,11 +186,9 @@ def _build_gesamt(items: list[dict[str, Any]]) -> bytes:
 
 
 def export_zip() -> bytes:
-    """Erzeugt ZIP mit Gesamtbestellung + je Lieferant ein PDF."""
     items = _load_cart()
     if not items:
         raise ValueError("Warenkorb leer.")
-
     by_sup: dict[str, list] = {}
     for it in items:
         by_sup.setdefault(it["supplier"], []).append(it)
@@ -198,10 +196,9 @@ def export_zip() -> bytes:
     zbuf = io.BytesIO()
     with zipfile.ZipFile(zbuf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("Gesamtbestellung.pdf", _build_gesamt(items))
-        # Lieferanten in fester Reihenfolge, dann unbekannte
         ordered = [s for s in SUPPLIER_ORDER if s in by_sup]
         ordered += [s for s in sorted(by_sup) if s not in SUPPLIER_ORDER]
         for sup in ordered:
-            fname = f"Bestellung_{sup.replace(' ', '_')}.pdf"
-            z.writestr(fname, _build_supplier(sup, by_sup[sup]))
+            z.writestr(f"Bestellung_{sup.replace(' ', '_')}.pdf",
+                       _build_supplier(sup, by_sup[sup]))
     return zbuf.getvalue()
