@@ -171,7 +171,7 @@ def export_xlsx() -> Response:
         cprice = ws.cell(row=i, column=6, value=price); cprice.number_format = eur
         ws.cell(row=i, column=7, value=qty)
         ctot = ws.cell(row=i, column=8, value=total); ctot.number_format = eur
-        # Bild (Spalte 9) eingebettet – Seitenverhältnis beibehalten
+        # Bild (Spalte 9) eingebettet – 64x64-Leinwand, zentriert, unverzerrt
         img_url = r.get("image_url")
         if img_url and str(img_url).startswith("http"):
             try:
@@ -180,12 +180,16 @@ def export_xlsx() -> Response:
                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                                   "(KHTML, like Gecko) Chrome/120 Safari/537.36",
                 }).content
-                im = PILImage.open(io.BytesIO(data))
-                w, h = im.size
-                scale = 64 / max(w, h) if max(w, h) else 1
-                img = XLImage(io.BytesIO(data))
-                img.width = max(1, int(w * scale))
-                img.height = max(1, int(h * scale))
+                im = PILImage.open(io.BytesIO(data)).convert("RGB")
+                im.thumbnail((64, 64))
+                canvas = PILImage.new("RGB", (64, 64), (255, 255, 255))
+                canvas.paste(im, ((64 - im.width) // 2, (64 - im.height) // 2))
+                cbuf = io.BytesIO()
+                canvas.save(cbuf, format="PNG")
+                cbuf.seek(0)
+                img = XLImage(cbuf)
+                img.width = 64
+                img.height = 64
                 ws.add_image(img, f"I{i}")
                 ws.row_dimensions[i].height = 50
             except Exception:  # noqa: BLE001
@@ -201,6 +205,13 @@ def export_xlsx() -> Response:
     for idx, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(idx)].width = w
     ws.freeze_panes = "A2"
+
+    # Schrift: Calibri 10 (Kopfzeile fett)
+    calibri = Font(name="Calibri", size=10)
+    calibri_b = Font(name="Calibri", size=10, bold=True)
+    for row in ws.iter_rows():
+        for c in row:
+            c.font = calibri_b if c.row == 1 else calibri
 
     buf = io.BytesIO()
     wb.save(buf)

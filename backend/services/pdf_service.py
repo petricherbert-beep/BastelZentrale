@@ -29,9 +29,9 @@ _STYLES = getSampleStyleSheet()
 _TITLE = ParagraphStyle("T", parent=_STYLES["Normal"], fontName="Helvetica-Bold",
                         fontSize=11, leading=14, alignment=1, textColor=colors.black)
 _H = ParagraphStyle("H", parent=_STYLES["Normal"], fontName="Helvetica-Bold",
-                    fontSize=11, leading=14, textColor=colors.black)
+                    fontSize=10, leading=12, textColor=colors.black)
 _N = ParagraphStyle("N", parent=_STYLES["Normal"], fontName="Helvetica",
-                    fontSize=11, leading=14, textColor=colors.HexColor("#0D0D0D"))
+                    fontSize=10, leading=12, textColor=colors.HexColor("#0D0D0D"))
 _NR = ParagraphStyle("NR", parent=_N, alignment=2)
 _HC = ParagraphStyle("HC", parent=_H, alignment=1)
 _HR = ParagraphStyle("HR", parent=_H, alignment=2)
@@ -117,10 +117,10 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
     subtotal = round(sum(it["line_total"] for it in items), 2)
     data.append(["", "", "", Paragraph("Gesamtsumme", _HR), Paragraph(_eur(subtotal), _HR)])
 
-    tbl = Table(data, colWidths=[26*mm, 90*mm, 16*mm, 26*mm, 22*mm], repeatRows=1)
+    tbl = Table(data, colWidths=[24*mm, 82*mm, 14*mm, 28*mm, 28*mm], repeatRows=1)
     style = [
         ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
-        ("FONTSIZE", (0, 0), (-1, -1), 11),
+        ("FONTSIZE", (0, 0), (-1, -1), 10),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#BFBFBF")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
@@ -151,7 +151,7 @@ def _build_gesamt(items: list[dict[str, Any]]) -> bytes:
                      Paragraph(_eur(by_sup.get(sup, 0.0)), _NR)])
     ov = Table(rows, colWidths=[70*mm, 8*mm, 30*mm])
     ov.setStyle(TableStyle([
-        ("FONTSIZE", (0, 0), (-1, -1), 11),
+        ("FONTSIZE", (0, 0), (-1, -1), 10),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("TOPPADDING", (0, 0), (-1, -1), 2),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
@@ -173,7 +173,7 @@ def _build_gesamt(items: list[dict[str, Any]]) -> bytes:
     ]
     st = Table(summary, colWidths=[70*mm, 8*mm, 30*mm, 20*mm])
     st.setStyle(TableStyle([
-        ("FONTSIZE", (0, 0), (-1, -1), 11),
+        ("FONTSIZE", (0, 0), (-1, -1), 10),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
