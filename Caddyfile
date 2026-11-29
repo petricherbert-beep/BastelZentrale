@@ -1,4 +1,4 @@
 {$DOMAIN} {
 	encode gzip
-	reverse proxy app:8799
+	reverse_proxy app:8799
 }
