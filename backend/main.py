@@ -165,6 +165,19 @@ def export_pdf() -> FileResponse:
     from routers.cart import sync_to_master, _snapshot
     from db import table
 
+    # Budget-Prüfung: Export bei Überschreitung sperren
+    try:
+        from routers.settings import _load_config
+        _snap_pre = _snapshot()
+        _budget = float((_load_config() or {}).get("budget_netto", 1999.0) or 1999.0)
+        if _snap_pre.get("items") and _snap_pre.get("total", 0.0) > _budget:
+            return JSONResponse(
+                {"error": f"Budget überschritten ({_snap_pre['total']:.2f} € > {_budget:.2f} €). Export gesperrt."},
+                status_code=400,
+            )
+    except Exception:  # noqa: BLE001
+        pass
+
     try:
         sync_to_master()
     except Exception:  # noqa: BLE001

@@ -231,7 +231,7 @@ button,input { font:inherit; }
 <script>
 (() => {
 "use strict";
-const state = { products: [], cart: { items: [], count: 0, total: 0 } };
+const state = { products: [], cart: { items: [], count: 0, total: 0 }, budget: 1999.0 };
 const $ = id => document.getElementById(id);
 const searchForm=$("search-form"), searchInput=$("search-input"), searchButton=$("search-button");
 const resultsNode=$("results"), statusNode=$("status"), cartItemsNode=$("cart-items");
@@ -290,15 +290,27 @@ function cartItemNode(item){
 }
 function renderCart(){
   const cart=state.cart, items=cart.items||[];
-  cartCountNode.textContent=nf.format(cart.count||0);cartTotalNode.textContent=fmt(cart.total||0);
-  const budget=1999.0, warn=$("cart-budget-warn");
-  if((cart.total||0)>budget){warn.style.display="";warn.textContent=`⚠ Budget überschritten: ${fmt(cart.total-budget)} über 1.999 €`;}
-  else{warn.style.display="none";}
+  const budget=state.budget||1999.0, total=cart.total||0, over=total>budget;
+  cartCountNode.textContent=nf.format(cart.count||0);
+  cartTotalNode.textContent=fmt(total);
+  cartTotalNode.style.color=over?"var(--danger,#dc2626)":"#16a34a";
+  const warn=$("cart-budget-warn");
+  if(over){
+    warn.style.display="";
+    warn.style.cssText="color:#fff;background:var(--danger,#dc2626);font-weight:800;font-size:.92rem;padding:10px 12px;border-radius:10px;margin-bottom:10px;text-align:center";
+    warn.textContent=`⚠ BUDGET ÜBERSCHRITTEN – ${fmt(total-budget)} über ${fmt(budget)}`;
+  }else{
+    warn.style.display="none";
+  }
   clearCartButton.disabled=!items.length;
-  const empty=!items.length;exportCartLink.classList.toggle("is-disabled",empty);exportCartLink.setAttribute("aria-disabled",String(empty));
+  const empty=!items.length, blocked=empty||over;
+  exportCartLink.classList.toggle("is-disabled",blocked);
+  exportCartLink.setAttribute("aria-disabled",String(blocked));
   if(empty){cartItemsNode.replaceChildren(node("div","cart-empty","Noch keine Produkte im Warenkorb."));return;}
   const f=document.createDocumentFragment();items.forEach(it=>f.append(cartItemNode(it)));cartItemsNode.replaceChildren(f);
 }
+async function loadConfig(){try{const c=await req("/api/settings/config");state.budget=parseFloat(c.budget_netto)||1999.0;const b=$("cart-budget");if(b)b.textContent=fmt(state.budget);}catch{}}
+exportCartLink.addEventListener("click",(e)=>{if(exportCartLink.classList.contains("is-disabled"))e.preventDefault();});
 async function refreshCart(){try{state.cart=await req("/api/cart");renderCart();}catch(e){setStatus("Warenkorb: "+e.message,true);}}
 async function addToCart(i,btn){const p=state.products[i];if(!p)return;const o=btn.textContent;btn.disabled=true;btn.textContent="…";try{await req("/api/cart/items",{method:"POST",body:{product:p,quantity:1}});await refreshCart();btn.textContent="✓";setTimeout(()=>{btn.disabled=false;btn.textContent=o;},900);}catch(e){btn.disabled=false;btn.textContent=o;setStatus(e.message,true);}}
 async function addToMaster(p,btn){
@@ -418,6 +430,7 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   if(btn.dataset.tab==="settings")loadSettings();
   if(btn.dataset.tab==="orders")loadOrders();
 });
+loadConfig();
 refreshCart();
 
 /* ---------- Inventur ---------- */
