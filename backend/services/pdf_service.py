@@ -80,6 +80,7 @@ def _load_cart() -> list[dict[str, Any]]:
         items.append({
             "supplier": _sup_key(p.get("shop") or ""),
             "title": p.get("title") or "",
+            "own_name": p.get("color") or p.get("own_name") or "",
             "article_number": p.get("article_number") or "",
             "quantity": qty,
             "unit_price": float(price) if price is not None else 0.0,
@@ -113,20 +114,21 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
                             leftMargin=15*mm, rightMargin=15*mm)
     story = [_title_bar(_supplier_title(sup)), Spacer(1, 6*mm)]
 
-    # Header + Zellen als Plain-Strings (kein Umbruch); nur Bezeichnung als Paragraph
-    data = [["Artikelnummer", "Bezeichnung", "Anzahl", "Preis/Stück", "Gesamtpreis"]]
+    # Header + Zellen als Plain-Strings (kein Umbruch); Bezeichnung/own_name als Paragraph
+    data = [["Artikelnummer", "Bezeichnung", "Eigene Bezeichnung", "Anzahl", "Preis/Stück", "Gesamtpreis"]]
     for it in items:
         data.append([
             it["article_number"],
             Paragraph(it["title"][:70], _N),
+            Paragraph(it["own_name"][:70], _N),
             str(it["quantity"]),
             _eur(it["unit_price"]),
             _eur(it["line_total"]),
         ])
     subtotal = round(sum(it["line_total"] for it in items), 2)
-    data.append(["", "", "", "Gesamtsumme", _eur(subtotal)])
+    data.append(["", "", "", "", "Gesamtsumme", _eur(subtotal)])
 
-    tbl = Table(data, colWidths=[30*mm, 78*mm, 16*mm, 28*mm, 28*mm], repeatRows=1)
+    tbl = Table(data, colWidths=[22*mm, 44*mm, 42*mm, 12*mm, 30*mm, 30*mm], repeatRows=1)
     tbl.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
         ("FONTSIZE", (0, 0), (-1, -1), 10),
@@ -135,10 +137,10 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
         ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.black),
-        ("ALIGN", (2, 0), (2, -1), "CENTER"),
-        ("ALIGN", (3, 0), (4, -1), "RIGHT"),
+        ("ALIGN", (3, 0), (3, -1), "CENTER"),
+        ("ALIGN", (4, 0), (5, -1), "RIGHT"),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTNAME", (3, -1), (4, -1), "Helvetica-Bold"),
+        ("FONTNAME", (4, -1), (5, -1), "Helvetica-Bold"),
     ]))
     story.append(tbl)
     doc.build(story)
