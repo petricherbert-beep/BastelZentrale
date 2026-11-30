@@ -114,23 +114,22 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
                             leftMargin=15*mm, rightMargin=15*mm)
     story = [_title_bar(_supplier_title(sup)), Spacer(1, 6*mm)]
 
-    # Header + Zellen als Plain-Strings (kein Umbruch); Bezeichnung/own_name als Paragraph
+    # Header + Zellen als Plain-Strings (kein Umbruch); Bezeichnung als Paragraph
     data = [[Paragraph("Artikelnummer", _HC), Paragraph("Bezeichnung", _HC),
-             Paragraph("Eigene Bezeichnung", _HC), Paragraph("Anzahl", _HC),
-             Paragraph("Preis/Stück", _HC), Paragraph("Gesamtpreis", _HC)]]
+             Paragraph("Anzahl", _HC), Paragraph("Preis/Stück", _HC),
+             Paragraph("Gesamtpreis", _HC)]]
     for it in items:
         data.append([
             it["article_number"],
             Paragraph(it["title"][:70], _N),
-            Paragraph(it["own_name"][:70], _N),
             str(it["quantity"]),
             _eur(it["unit_price"]),
             _eur(it["line_total"]),
         ])
     subtotal = round(sum(it["line_total"] for it in items), 2)
-    data.append(["", "", "", "", "Gesamtsumme", _eur(subtotal)])
+    data.append(["", "", "", "Gesamtsumme", _eur(subtotal)])
 
-    tbl = Table(data, colWidths=[21*mm, 39*mm, 35*mm, 13*mm, 27*mm, 27*mm], repeatRows=1)
+    tbl = Table(data, colWidths=[26*mm, 60*mm, 14*mm, 34*mm, 34*mm], repeatRows=1)
     tbl.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
         ("FONTSIZE", (0, 0), (-1, -1), 10),
@@ -142,7 +141,7 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
         ("ALIGN", (3, 0), (3, -1), "CENTER"),
         ("ALIGN", (4, 0), (5, -1), "RIGHT"),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTNAME", (4, -1), (5, -1), "Helvetica-Bold"),
+        ("FONTNAME", (3, -1), (4, -1), "Helvetica-Bold"),
     ]))
     story.append(tbl)
     doc.build(story)
