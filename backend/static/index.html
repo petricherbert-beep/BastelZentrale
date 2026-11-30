@@ -223,9 +223,7 @@ button,input { font:inherit; }
     <div class="results-head"><div><h2>Einstellungen</h2><p id="settings-status" class="status">Bereit.</p></div></div>
     <div style="display:flex;flex-direction:column;gap:16px;max-width:700px">
       <div id="settings-config"></div>
-      <div id="settings-suppliers"></div>
-      <div id="settings-categories"></div>
-      <div id="settings-searchlog"></div>
+      <div id="settings-cleanup"></div>
     </div>
   </section>
 </main>
@@ -678,6 +676,7 @@ $("master-xlsx-btn").onclick=()=>{ window.location.href="/api/master-items/expor
 async function loadSettings(){
   try{
     const cfg=await req("/api/settings/config");
+    // ── Allgemein ──
     const cbox=$("settings-config");cbox.replaceChildren();
     const card=node("div","");card.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px";
     card.append(node("h3","","Allgemein"));
@@ -706,40 +705,29 @@ async function loadSettings(){
       catch(e){$("settings-status").textContent="Fehler: "+e.message;save.disabled=false;save.textContent="Speichern";}
     };
     card.append(save);
-    const actionRow=node("div","");actionRow.style.cssText="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px";
-    const imp=node("button","","Gesamtliste aktualisieren");imp.style.cssText="height:36px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
-    imp.onclick=async()=>{
-      if(!confirm("⚠ Gesamtliste aktualisieren?\n\nDie aktuelle Gesamtliste wird GELÖSCHT und aus Bestellung.xlsm neu importiert. Eigene Änderungen (Bezeichnungen, Preise, Soll-Mengen) gehen dabei verloren.\n\nWirklich fortfahren?"))return;
-      imp.disabled=true;imp.textContent="Importiere Bestellung.xlsm …";
-      $("settings-status").textContent="Gesamtliste wird aktualisiert …";
-      try{const d=await req("/api/settings/import-master",{method:"POST"});if(d.success){$("settings-status").textContent=`Gesamtliste aktualisiert (${d.count} Artikel).`;await loadMaster(true);}else{$("settings-status").textContent="Fehler: "+(d.error||"unbekannt");}}
-      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
-      finally{imp.disabled=false;imp.textContent="Gesamtliste aktualisieren";}
-    };
-    actionRow.append(imp);
-    const dedup=node("button","","Duplikate entfernen");dedup.style.cssText="height:36px;padding:0 16px;border:1px solid #f59e0b;border-radius:8px;background:#fffbeb;color:#92400e;cursor:pointer;font-weight:700;font-size:.8rem";
-    dedup.onclick=async()=>{
-      dedup.disabled=true;dedup.textContent="Prüfe …";
-      $("settings-status").textContent="Suche Duplikate …";
-      try{const d=await req("/api/settings/dedup-master",{method:"POST"});$("settings-status").textContent=d.success?`${d.removed} Duplikate entfernt.`:"Fehler: "+(d.error||"unbekannt");if(d.success)await loadMaster(true);}
-      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
-      finally{dedup.disabled=false;dedup.textContent="Duplikate entfernen";}
-    };
-    actionRow.append(dedup);
-    const cc=node("button","","Such-Cache leeren");cc.style.cssText="height:36px;padding:0 16px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-weight:700;font-size:.8rem";
-    cc.onclick=async()=>{
-      if(!confirm("Such-Cache (Supabase-Tabelle search_cache) wirklich leeren? Alle zwischengespeicherten Suchergebnisse werden gelöscht."))return;
-      cc.disabled=true;cc.textContent="Leere …";
-      try{const d=await req("/api/settings/cache-clear",{method:"POST"});$("settings-status").textContent=`Such-Cache geleert (${d.removed} Einträge).`;}
-      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
-      finally{cc.disabled=false;cc.textContent="Such-Cache leeren";}
-    };
-    actionRow.append(cc);
-    card.append(actionRow);
     cbox.append(card);
 
+    // ── Aufräumen (Untermenü) ──
+    const clbox=$("settings-cleanup");clbox.replaceChildren();
+    const clcard=node("div","");clcard.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px";
+    clcard.append(node("h3","","Aufräumen"));
+    const mkSection=(title,open)=>{
+      const det=node("details","");det.style.cssText="border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-top:10px";
+      if(open)det.open=true;
+      const sum=node("summary","",title);sum.style.cssText="cursor:pointer;font-weight:700;font-size:.85rem;padding:4px 0";
+      det.append(sum);
+      const body=node("div","");body.style.cssText="margin-top:8px";
+      det.append(body);clcard.append(det);
+      return body;
+    };
+    const secVersand=mkSection("Versand (Lieferantenvorgaben)");
+    const secListen=mkSection("Listen (Gesamtliste, Duplikate)");
+    const secSuche=mkSection("Suche (Cache, Suchbegriffe)");
+    const secKategorien=mkSection("Kategorien");
+
+    // → Versand: Lieferanten
     const d=await req("/api/settings/suppliers");
-    const box=$("settings-suppliers");box.replaceChildren();
+    secVersand.replaceChildren();
     (d.suppliers||[]).forEach(s=>{
       const sc=node("div","");sc.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px";
       sc.append(node("h3","",s.name));
@@ -757,7 +745,6 @@ async function loadSettings(){
         wrap.append(inp);sg.append(wrap);si[key]=inp;
       });
       sc.append(sg);
-      // Rabattstufen (z.B. Winkler: ab 150€ 2%, ab 300€ 4%, ab 600€ 6%)
       const tierWrap=node("div","");tierWrap.style.cssText="margin-top:12px";
       tierWrap.append(node("div","","Rabattstufen (ab Bestellwert → Rabatt %)"));
       const tierList=node("div","");tierList.style.cssText="margin-top:6px";
@@ -791,64 +778,48 @@ async function loadSettings(){
         catch(e){$("settings-status").textContent="Fehler: "+e.message;ss.disabled=false;ss.textContent="Speichern";}
       };
       sc.append(ss);
-      box.append(sc);
+      secVersand.append(sc);
     });
 
-    // ── Kategorien verwalten ──
-    const catbox=$("settings-categories");catbox.replaceChildren();
-    const catcard=node("div","");catcard.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px";
-    catcard.append(node("h3","","Kategorien"));
-    const catAddRow=node("div","");catAddRow.style.cssText="display:flex;gap:8px;margin-top:8px";
-    const catInput=node("input","");catInput.type="text";catInput.placeholder="Neue Kategorie …";catInput.style.cssText="flex:1;height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;min-width:0";
-    const catAddBtn=node("button","","Hinzufügen");catAddBtn.type="button";catAddBtn.style.cssText="height:36px;padding:0 14px;border:0;border-radius:8px;background:var(--accent,#2563eb);color:#fff;cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
-    catAddRow.append(catInput,catAddBtn);catcard.append(catAddRow);
-    const catList=node("div","");catList.style.cssText="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px";
-    catcard.append(catList);catbox.append(catcard);
-    const renderCats=(cats)=>{
-      catList.replaceChildren();
-      if(!cats.length){catList.append(node("div","empty","Keine Kategorien."));return;}
-      cats.forEach(c=>{
-        const chip=node("div","");chip.style.cssText="display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:.82rem;background:#fff";
-        chip.append(node("span","",c));
-        const ed=node("button","","✎");ed.type="button";ed.title="Bearbeiten";ed.style.cssText="border:0;background:transparent;cursor:pointer;font-size:.8rem";
-        ed.onclick=async()=>{
-          const nv=prompt("Kategorie umbenennen:",c);if(nv===null)return;const t=nv.trim();if(!t||t===c)return;
-          try{await req("/api/master-items/categories/rename",{method:"PATCH",body:{old:c,new:t}});$("settings-status").textContent=`Kategorie geändert: „${t}“.`;await loadCats();}
-          catch(e){$("settings-status").textContent="Fehler: "+e.message;}
-        };
-        const del=node("button","","🗑");del.type="button";del.title="Löschen";del.style.cssText="border:0;background:transparent;cursor:pointer;font-size:.8rem;color:#b91c1c";
-        del.onclick=async()=>{
-          if(!confirm(`Kategorie „${c}“ löschen? Enthaltene Artikel werden nach „Unklar“ verschoben.`))return;
-          try{await req(`/api/master-items/categories/${encodeURIComponent(c)}`,{method:"DELETE"});$("settings-status").textContent=`Kategorie gelöscht: „${c}“.`;await loadCats();}
-          catch(e){$("settings-status").textContent="Fehler: "+e.message;}
-        };
-        chip.append(ed,del);catList.append(chip);
-      });
-    };
-    const loadCats=async()=>{
-      try{const d=await req("/api/master-items/categories");renderCats(d.categories||[]);}
-      catch(e){catList.replaceChildren(node("div","empty","Fehler: "+e.message));}
-    };
-    catAddBtn.onclick=async()=>{
-      const t=catInput.value.trim();if(!t)return;
-      catAddBtn.disabled=true;catAddBtn.textContent="…";
-      try{await req("/api/master-items/categories",{method:"POST",body:{name:t}});catInput.value="";$("settings-status").textContent=`Kategorie hinzugefügt: „${t}“.`;await loadCats();}
+    // → Listen: Gesamtliste aktualisieren, Duplikate
+    const listRow=node("div","");listRow.style.cssText="display:flex;gap:10px;flex-wrap:wrap";
+    const imp=node("button","","Gesamtliste aktualisieren");imp.style.cssText="height:36px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
+    imp.onclick=async()=>{
+      if(!confirm("⚠ Gesamtliste aktualisieren?\n\nDie aktuelle Gesamtliste wird GELÖSCHT und aus Bestellung.xlsm neu importiert. Eigene Änderungen (Bezeichnungen, Preise, Soll-Mengen) gehen dabei verloren.\n\nWirklich fortfahren?"))return;
+      imp.disabled=true;imp.textContent="Importiere Bestellung.xlsm …";
+      $("settings-status").textContent="Gesamtliste wird aktualisiert …";
+      try{const d=await req("/api/settings/import-master",{method:"POST"});if(d.success){$("settings-status").textContent=`Gesamtliste aktualisiert (${d.count} Artikel).`;await loadMaster(true);}else{$("settings-status").textContent="Fehler: "+(d.error||"unbekannt");}}
       catch(e){$("settings-status").textContent="Fehler: "+e.message;}
-      finally{catAddBtn.disabled=false;catAddBtn.textContent="Hinzufügen";}
+      finally{imp.disabled=false;imp.textContent="Gesamtliste aktualisieren";}
     };
-    catInput.onkeydown=(e)=>{if(e.key==="Enter")catAddBtn.click();};
-    await loadCats();
+    listRow.append(imp);
+    const dedup=node("button","","Duplikate entfernen");dedup.style.cssText="height:36px;padding:0 16px;border:1px solid #f59e0b;border-radius:8px;background:#fffbeb;color:#92400e;cursor:pointer;font-weight:700;font-size:.8rem";
+    dedup.onclick=async()=>{
+      dedup.disabled=true;dedup.textContent="Prüfe …";
+      $("settings-status").textContent="Suche Duplikate …";
+      try{const d=await req("/api/settings/dedup-master",{method:"POST"});$("settings-status").textContent=d.success?`${d.removed} Duplikate entfernt.`:"Fehler: "+(d.error||"unbekannt");if(d.success)await loadMaster(true);}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+      finally{dedup.disabled=false;dedup.textContent="Duplikate entfernen";}
+    };
+    listRow.append(dedup);
+    secListen.append(listRow);
 
-    // ── Protokollierte Suchbegriffe ──
-    const slbox=$("settings-searchlog");slbox.replaceChildren();
-    const slcard=node("div","");slcard.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px";
-    slcard.append(node("h3","","Suchbegriffe"));
-    const slhead=node("div","");slhead.style.cssText="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:10px";
+    // → Suche: Cache leeren + Suchbegriffe
+    const cc=node("button","","Such-Cache leeren");cc.style.cssText="height:36px;padding:0 16px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-weight:700;font-size:.8rem";
+    cc.onclick=async()=>{
+      if(!confirm("Such-Cache (Supabase-Tabelle search_cache) wirklich leeren? Alle zwischengespeicherten Suchergebnisse werden gelöscht."))return;
+      cc.disabled=true;cc.textContent="Leere …";
+      try{const d=await req("/api/settings/cache-clear",{method:"POST"});$("settings-status").textContent=`Such-Cache geleert (${d.removed} Einträge).`;}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+      finally{cc.disabled=false;cc.textContent="Such-Cache leeren";}
+    };
+    secSuche.append(cc);
+    const slhead=node("div","");slhead.style.cssText="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px";
     slhead.append(node("span","status","","Protokollierte Suchanfragen – zum Bereinigen und für automatische Suchen."));
     const slclear=node("button","","Bereinigen");slclear.type="button";slclear.style.cssText="height:34px;padding:0 14px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
-    slhead.append(slclear);slcard.append(slhead);
+    slhead.append(slclear);
     const slist=node("div","");slist.style.cssText="margin-top:10px;max-height:320px;overflow:auto";
-    slcard.append(slist);slbox.append(slcard);
+    secSuche.append(slhead,slist);
     const renderSearchLog=(queries)=>{
       slist.replaceChildren();
       if(!queries.length){slist.append(node("div","empty","Noch keine Suchbegriffe protokolliert."));return;}
@@ -892,6 +863,50 @@ async function loadSettings(){
       finally{slclear.disabled=false;slclear.textContent="Bereinigen";}
     };
     await loadSearchLog();
+
+    // → Kategorien
+    const catAddRow=node("div","");catAddRow.style.cssText="display:flex;gap:8px";
+    const catInput=node("input","");catInput.type="text";catInput.placeholder="Neue Kategorie …";catInput.style.cssText="flex:1;height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;min-width:0";
+    const catAddBtn=node("button","","Hinzufügen");catAddBtn.type="button";catAddBtn.style.cssText="height:36px;padding:0 14px;border:0;border-radius:8px;background:var(--accent,#2563eb);color:#fff;cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
+    catAddRow.append(catInput,catAddBtn);
+    const catList=node("div","");catList.style.cssText="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px";
+    secKategorien.append(catAddRow,catList);
+    const renderCats=(cats)=>{
+      catList.replaceChildren();
+      if(!cats.length){catList.append(node("div","empty","Keine Kategorien."));return;}
+      cats.forEach(c=>{
+        const chip=node("div","");chip.style.cssText="display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:.82rem;background:#fff";
+        chip.append(node("span","",c));
+        const ed=node("button","","✎");ed.type="button";ed.title="Bearbeiten";ed.style.cssText="border:0;background:transparent;cursor:pointer;font-size:.8rem";
+        ed.onclick=async()=>{
+          const nv=prompt("Kategorie umbenennen:",c);if(nv===null)return;const t=nv.trim();if(!t||t===c)return;
+          try{await req("/api/master-items/categories/rename",{method:"PATCH",body:{old:c,new:t}});$("settings-status").textContent=`Kategorie geändert: „${t}“.`;await loadCats();}
+          catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+        };
+        const del=node("button","","🗑");del.type="button";del.title="Löschen";del.style.cssText="border:0;background:transparent;cursor:pointer;font-size:.8rem;color:#b91c1c";
+        del.onclick=async()=>{
+          if(!confirm(`Kategorie „${c}“ löschen? Enthaltene Artikel werden nach „Unklar“ verschoben.`))return;
+          try{await req(`/api/master-items/categories/${encodeURIComponent(c)}`,{method:"DELETE"});$("settings-status").textContent=`Kategorie gelöscht: „${c}“.`;await loadCats();}
+          catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+        };
+        chip.append(ed,del);catList.append(chip);
+      });
+    };
+    const loadCats=async()=>{
+      try{const d=await req("/api/master-items/categories");renderCats(d.categories||[]);}
+      catch(e){catList.replaceChildren(node("div","empty","Fehler: "+e.message));}
+    };
+    catAddBtn.onclick=async()=>{
+      const t=catInput.value.trim();if(!t)return;
+      catAddBtn.disabled=true;catAddBtn.textContent="…";
+      try{await req("/api/master-items/categories",{method:"POST",body:{name:t}});catInput.value="";$("settings-status").textContent=`Kategorie hinzugefügt: „${t}“.`;await loadCats();}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+      finally{catAddBtn.disabled=false;catAddBtn.textContent="Hinzufügen";}
+    };
+    catInput.onkeydown=(e)=>{if(e.key==="Enter")catAddBtn.click();};
+    await loadCats();
+
+    clbox.append(clcard);
   }catch(e){$("settings-status").textContent="Fehler: "+e.message;}
 }
 async function loadOrders(){
