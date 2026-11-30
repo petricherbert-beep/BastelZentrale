@@ -30,15 +30,28 @@ def _norm(s: str) -> str:
     return "".join(ch if ch.isalnum() else " " for ch in s).strip()
 
 
-def _guess_category(title: str) -> str:
-    """Ermittelt Kategorie aus dem Titel (längster Treffer), sonst 'Unklar'."""
+def _all_categories() -> set[str]:
+    """Alle vorhandenen Kategorien (paginiert, Supabase max-rows ~1000)."""
     t = table("master_items")
     cats: set[str] = set()
-    if t is not None:
-        for r in (t.select("category").eq("user_id", SYS_USER).limit(2000).execute().data or []):
+    if t is None:
+        return cats
+    offset = 0
+    while True:
+        page = t.select("category").eq("user_id", SYS_USER).range(offset, offset + 999).execute().data or []
+        for r in page:
             c = (r.get("category") or "").strip()
-            if c and c != "Unklar":
+            if c:
                 cats.add(c)
+        if len(page) < 1000:
+            break
+        offset += 1000
+    return cats
+
+
+def _guess_category(title: str) -> str:
+    """Ermittelt Kategorie aus dem Titel (längster Treffer), sonst 'Unklar'."""
+    cats = {c for c in _all_categories() if c != "Unklar"}
     nt = _norm(title)
     best = ""
     for c in cats:
@@ -248,9 +261,4 @@ def export_xlsx() -> Response:
 
 @router.get("/categories")
 def categories() -> dict:
-    t = table("master_items")
-    if t is None:
-        return {"categories": []}
-    rows = t.select("category").eq("user_id", SYS_USER).limit(2000).execute().data or []
-    cats = sorted({r.get("category", "") for r in rows if r.get("category")})
-    return {"categories": cats}
+    return {"categories": sorted(_all_categories())}
