@@ -74,8 +74,8 @@ def _start_scheduler() -> None:
 
     def _read_cfg() -> dict:
         try:
-            from routers.settings import _load_config
-            return _load_config()
+            from routers.settings import load_schedule
+            return load_schedule()
         except Exception:  # noqa: BLE001
             return {}
 
@@ -107,7 +107,13 @@ def _start_scheduler() -> None:
             sa = cfg.get("search_automation") or {}
             if (sa.get("enabled") and sa.get("time") == hhmm
                     and wd in (sa.get("weekdays") or []) and last_search != now.date()):
-                terms = [t for t in (sa.get("terms") or []) if (t or "").strip()]
+                # Begriffe aus dem Suchprotokoll (bereinigt, keine Duplikate)
+                terms: list[str] = []
+                try:
+                    from services.search_log import list_queries
+                    terms = [q.get("query") for q in list_queries(2000) if q.get("query")]
+                except Exception:  # noqa: BLE001
+                    terms = []
                 if terms:
                     import worker
                     threading.Thread(

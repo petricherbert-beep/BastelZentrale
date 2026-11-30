@@ -58,6 +58,45 @@ def _save_config(data: dict[str, Any]) -> None:
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+def _get_app_setting(key: str, default: Any) -> Any:
+    """Liest einen persistenten App-Setting-Wert aus Supabase (app_settings)."""
+    t = table("app_settings")
+    if t is None:
+        return default
+    try:
+        rows = t.select("value").eq("key", key).limit(1).execute().data or []
+        if rows:
+            v = rows[0].get("value")
+            if isinstance(v, str):
+                try:
+                    v = json.loads(v)
+                except Exception:  # noqa: BLE001
+                    pass
+            return v if v is not None else default
+    except Exception:  # noqa: BLE001
+        pass
+    return default
+
+
+def _set_app_setting(key: str, value: Any) -> bool:
+    t = table("app_settings")
+    if t is None:
+        return False
+    try:
+        t.upsert({"key": key, "value": value}, on_conflict="key").execute()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def load_schedule() -> dict[str, Any]:
+    """Liest den Zeitplan (Update + Such-Automatik) aus Supabase."""
+    return {
+        "schedule": _get_app_setting("schedule", {}) or {},
+        "search_automation": _get_app_setting("search_automation", {}) or {},
+    }
+
+
 def _update_json_supplier(name: str, key: str, value: Any) -> None:
     """Persistiert ein Feld (z.B. rabatt_stufen) in lieferanten.json."""
     try:
@@ -163,29 +202,26 @@ class ScheduleUpdate(BaseModel):
 
 @router.get("/schedule")
 def get_schedule() -> dict[str, Any]:
-    """Liest Zeitplan (Update + Such-Automatik)."""
-    data = _load_config()
+    """Liest Zeitplan (Update + Such-Automatik) aus Supabase."""
+    cur = load_schedule()
     return {
-        "schedule": data.get("schedule") or {
+        "schedule": cur.get("schedule") or {
             "enabled": False, "time": "02:00",
             "days": {str(i): ["price", "images"] for i in range(7)},
         },
-        "search_automation": data.get("search_automation") or {
-            "enabled": False, "weekdays": [0, 1, 2, 3, 4, 5, 6],
-            "time": "03:00", "terms": [],
+        "search_automation": cur.get("search_automation") or {
+            "enabled": False, "weekdays": [0, 1, 2, 3, 4, 5, 6], "time": "03:00",
         },
     }
 
 
 @router.patch("/schedule")
 def update_schedule(body: ScheduleUpdate) -> dict[str, Any]:
-    """Speichert Zeitplan in lieferanten.json."""
-    data = _load_config()
+    """Speichert Zeitplan persistent in Supabase (app_settings)."""
     if body.schedule is not None:
-        data["schedule"] = body.schedule
+        _set_app_setting("schedule", body.schedule)
     if body.search_automation is not None:
-        data["search_automation"] = body.search_automation
-    _save_config(data)
+        _set_app_setting("search_automation", body.search_automation)
     return {"success": True}
 
 

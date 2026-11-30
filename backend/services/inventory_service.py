@@ -134,6 +134,15 @@ class InventoryService:
         t = table("inventory_sessions")
         if t is None:
             return {"success": False, "error": "Supabase nicht konfiguriert."}
+
+        # Bereits offene Session für diesen Bereich wiederverwenden (keine Duplikate)
+        existing = (t.select("*").eq("user_id", SYS_USER).eq("area", area)
+                    .eq("status", "open").order("started_at", desc=True).limit(1).execute().data or [])
+        if existing:
+            sess = existing[0]
+            cnt = len(table("inventory_items").select("id").eq("session_id", sess["id"]).execute().data or [])
+            return {"success": True, "session": sess, "count": cnt, "reused": True}
+
         res = t.insert({"user_id": SYS_USER, "area": area, "status": "open"}).execute()
         session = res.data[0] if res.data else None
         if not session:
@@ -167,6 +176,28 @@ class InventoryService:
         if t is None:
             return []
         return t.select("*").eq("session_id", session_id).execute().data or []
+
+    def area_status(self) -> dict[str, dict[str, str]]:
+        """Liefert je Bereich Status + Session-ID der neuesten Session."""
+        t = table("inventory_sessions")
+        if t is None:
+            return {}
+        rows = (t.select("area,status,id").eq("user_id", SYS_USER)
+                .order("started_at", desc=True).limit(1000).execute().data or [])
+        latest: dict[str, dict[str, str]] = {}
+        for r in rows:
+            a = r.get("area")
+            if a and a not in latest:
+                latest[a] = {"status": r.get("status", ""), "session_id": r.get("id")}
+        return latest
+
+    def reopen(self, session_id: str) -> dict[str, Any]:
+        """Setzt eine abgeschlossene Session wieder auf 'open'."""
+        t = table("inventory_sessions")
+        if t is None:
+            return {"success": False}
+        t.update({"status": "open"}).eq("id", session_id).execute()
+        return {"success": True}
 
     def update_actual(self, item_id: str, actual_qty: float | None = None, target_qty: float | None = None) -> dict[str, Any]:
         t = table("inventory_items")

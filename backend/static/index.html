@@ -398,6 +398,10 @@ $("optimize-overlay").onclick=(e)=>{if(e.target===$("optimize-overlay")){$("opti
 exportCartLink.onclick=e=>{if(!(state.cart.items||[]).length)e.preventDefault();};
 
 document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
+  // Inventur ohne Abschluss (nicht im Warenkorb) verlassen -> warnen
+  if(btn.dataset.tab!=="inventory" && invSession && !invCompleted){
+    if(!confirm("Die Inventur wurde noch nicht in den Warenkorb gelegt. Trotzdem verlassen?"))return;
+  }
   document.querySelectorAll(".tab").forEach(b=>b.classList.remove("active"));
   document.querySelectorAll(".panel").forEach(p=>p.classList.remove("active"));
   btn.classList.add("active");
@@ -417,14 +421,25 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
 refreshCart();
 
 /* ---------- Inventur ---------- */
-let invSession=null;
+let invSession=null, invCompleted=false;
 async function loadInvAreas(){
   try{
     const d=await req("/api/inventory/areas");
+    let st={};
+    try{const s=await req("/api/inventory/areas/status");st=s.status||{};}catch{}
     const box=$("inv-areas");box.replaceChildren();
     (d.areas||[]).forEach(a=>{
+      const info=st[a]||{};const done=info.status==="completed";
       const b=node("button","badge shop",a);b.style.cursor="pointer";b.style.fontSize=".8rem";b.style.padding="8px 14px";
-      b.onclick=()=>startInv(a);box.append(b);
+      if(done){b.style.opacity=".55";b.style.filter="grayscale(1)";b.title="Abgeschlossen – Doppelklick zum Wieder öffnen.";}
+      b.onclick=async()=>{
+        if(done){
+          if(!confirm(`Inventur „${a}“ ist abgeschlossen. Erneut öffnen?`))return;
+          try{await req(`/api/inventory/sessions/${info.session_id}/reopen`,{method:"POST"});}catch{}
+        }
+        startInv(a);
+      };
+      box.append(b);
     });
   }catch(e){$("inv-status").textContent="Fehler: "+e.message;}
 }
@@ -432,10 +447,11 @@ async function startInv(area){
   $("inv-status").textContent=`Starte Inventur ${area} …`;
   try{
     const d=await req("/api/inventory/sessions",{method:"POST",body:{area}});
-    invSession=d.session.id;
+    invSession=d.session.id;invCompleted=false;
     $("inv-status").textContent=`${d.count} Artikel geladen (Soll/Ist).`;
     $("inv-actions").style.display="";
     await renderInvItems();
+    await loadInvAreas();
   }catch(e){$("inv-status").textContent="Fehler: "+e.message;}
 }
 async function renderInvItems(){
@@ -478,8 +494,10 @@ $("inv-to-cart").onclick=async()=>{
   $("inv-status").textContent="Fehlmengen → Warenkorb …";
   try{
     const d=await req(`/api/inventory/sessions/${invSession}/to-cart`,{method:"POST"});
+    invCompleted=true;
     $("inv-status").textContent=`${d.added} Artikel in Warenkorb (${d.total} €), ${d.skipped} übersprungen.`;
     await refreshCart();
+    await loadInvAreas();
   }catch(e){$("inv-status").textContent="Fehler: "+e.message;}
 };
 
@@ -963,36 +981,15 @@ async function loadSettings(){
     const saDays=buildWeekdays(sa.weekdays||[0,1,2,3,4,5,6]);secPlan.append(fieldRow("Wochentage",saDays));
     const saTime=node("input","");saTime.type="time";saTime.value=sa.time||"03:00";saTime.style.cssText="height:34px;border:1px solid var(--line);border-radius:8px;padding:0 8px";
     secPlan.append(fieldRow("Uhrzeit",saTime));
-    const termAddRow=node("div","");termAddRow.style.cssText="display:flex;gap:8px;margin-top:8px";
-    const termInput=node("input","");termInput.type="text";termInput.placeholder="Suchbegriff …";termInput.style.cssText="flex:1;height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;min-width:0";
-    const termAddBtn=node("button","","Hinzufügen");termAddBtn.type="button";termAddBtn.style.cssText="height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
-    termAddRow.append(termInput,termAddBtn);
-    const termList=node("div","");termList.style.cssText="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px";
-    secPlan.append(fieldRow("Suchbegriffe",termList),termAddRow);
-    const terms=[...(sa.terms||[])];
-    const renderTerms=()=>{
-      termList.replaceChildren();
-      if(!terms.length){termList.append(node("span","status","Keine Begriffe."));return;}
-      terms.forEach((t,i)=>{
-        const chip=node("div","");chip.style.cssText="display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:.82rem;background:#fff";
-        chip.append(node("span","",t));
-        const ed=node("button","","✎");ed.type="button";ed.style.cssText="border:0;background:transparent;cursor:pointer;font-size:.8rem";
-        ed.onclick=()=>{const nv=prompt("Suchbegriff ändern:",t);if(nv===null)return;const x=nv.trim();if(!x)return;terms[i]=x;renderTerms();};
-        const del=node("button","","🗑");del.type="button";del.style.cssText="border:0;background:transparent;cursor:pointer;font-size:.8rem;color:#b91c1c";
-        del.onclick=()=>{terms.splice(i,1);renderTerms();};
-        chip.append(ed,del);termList.append(chip);
-      });
-    };
-    termAddBtn.onclick=()=>{const t=termInput.value.trim();if(!t)return;terms.push(t);termInput.value="";renderTerms();};
-    termInput.onkeydown=(e)=>{if(e.key==="Enter")termAddBtn.click();};
-    renderTerms();
+    const saNote=node("div","status","Verwendet die protokollierten Suchbegriffe (bereinigt, ohne Duplikate) aus dem Suchprotokoll.");saNote.style.cssText="margin-top:8px;font-size:.78rem";
+    secPlan.append(saNote);
     const planSave=node("button","","Zeitplan speichern");planSave.type="button";planSave.style.cssText="margin-top:14px;height:36px;padding:0 16px;border:0;border-radius:8px;background:var(--accent,#2563eb);color:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
     planSave.onclick=async()=>{
       const days={};
       dayBoxes.forEach(b=>{const t=[];if(b.price.checked)t.push("price");if(b.images.checked)t.push("images");if(t.length)days[String(b.i)]=t;});
       const body={
         schedule:{enabled:updEnabled.checked,time:updTime.value||"02:00",days},
-        search_automation:{enabled:saEnabled.checked,weekdays:readWeekdays(saDays),time:saTime.value||"03:00",terms:[...terms]},
+        search_automation:{enabled:saEnabled.checked,weekdays:readWeekdays(saDays),time:saTime.value||"03:00"},
       };
       planSave.disabled=true;planSave.textContent="Speichere …";
       try{await req("/api/settings/schedule",{method:"PATCH",body});$("settings-status").textContent="Zeitplan gespeichert.";}

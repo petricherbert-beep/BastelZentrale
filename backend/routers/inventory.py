@@ -24,6 +24,16 @@ def list_areas() -> dict:
     return {"areas": _svc.list_areas()}
 
 
+@router.get("/areas/status")
+def areas_status() -> dict:
+    return {"status": _svc.area_status()}
+
+
+@router.post("/sessions/{session_id}/reopen")
+def reopen(session_id: str) -> dict:
+    return _svc.reopen(session_id)
+
+
 @router.post("/sessions")
 def start(body: StartSession) -> dict:
     res = _svc.start_session(body.area)
