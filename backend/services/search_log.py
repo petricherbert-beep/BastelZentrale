@@ -139,3 +139,53 @@ def clear_queries() -> int:
     except Exception:  # noqa: BLE001
         pass
     return removed
+
+
+def delete_query(query: str) -> bool:
+    """Löscht alle Einträge eines Suchbegriffs."""
+    query = (query or "").strip()
+    if not query:
+        return False
+    t = _sb_table()
+    if t is not None:
+        try:
+            t.delete().eq("query", query).execute()
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        with _lock:
+            rows = [r for r in _file_rows() if (r.get("query") or "").strip() != query]
+            _LOG_PATH.write_text(
+                "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+                encoding="utf-8",
+            )
+    except Exception:  # noqa: BLE001
+        pass
+    return True
+
+
+def rename_query(old: str, new: str) -> bool:
+    """Benennt einen Suchbegriff um (alle Einträge)."""
+    old = (old or "").strip()
+    new = (new or "").strip()
+    if not old or not new or old == new:
+        return False
+    t = _sb_table()
+    if t is not None:
+        try:
+            t.update({"query": new}).eq("query", old).execute()
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        with _lock:
+            rows = _file_rows()
+            for r in rows:
+                if (r.get("query") or "").strip() == old:
+                    r["query"] = new
+            _LOG_PATH.write_text(
+                "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+                encoding="utf-8",
+            )
+    except Exception:  # noqa: BLE001
+        pass
+    return True

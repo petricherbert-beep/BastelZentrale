@@ -808,7 +808,7 @@ async function loadSettings(){
       if(!queries.length){slist.append(node("div","empty","Noch keine Suchbegriffe protokolliert."));return;}
       const tbl=node("table","");tbl.style.cssText="width:100%;border-collapse:collapse;font-size:.82rem";
       const thead=node("thead","");const hr=node("tr","");
-      ["Suchbegriff","Anzahl","Zuletzt"].forEach(h=>{const th=node("th","",h);th.style.cssText="text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel,#fff)";hr.append(th);});
+      ["Suchbegriff","Anzahl","Zuletzt","Aktionen"].forEach(h=>{const th=node("th","",h);th.style.cssText="text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel,#fff)";hr.append(th);});
       thead.append(hr);tbl.append(thead);
       const tb=node("tbody","");
       queries.forEach(e=>{
@@ -816,9 +816,27 @@ async function loadSettings(){
         const tdQ=node("td","",e.query);tdQ.style.cssText="padding:6px 8px;border-bottom:1px solid var(--line)";
         const tdC=node("td","",String(e.count));tdC.style.cssText="padding:6px 8px;border-bottom:1px solid var(--line)";
         const tdT=node("td","",fmtDate(e.last_ts)||"—");tdT.style.cssText="padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap";
-        tr.append(tdQ,tdC,tdT);tb.append(tr);
+        const tdA=node("td","");tdA.style.cssText="padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap";
+        const btnEdit=node("button","","✎");btnEdit.type="button";btnEdit.title="Bearbeiten";btnEdit.style.cssText="height:28px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;font-size:.8rem";
+        btnEdit.onclick=async()=>{
+          const nv=prompt("Neuer Suchbegriff:",e.query);if(nv===null)return;const t=nv.trim();if(!t||t===e.query)return;
+          try{await req("/api/search-log",{method:"PATCH",body:{old:e.query,new:t}});$("settings-status").textContent=`Suchbegriff geändert: „${t}“.`;await loadSearchLog();}
+          catch(err){$("settings-status").textContent="Fehler: "+err.message;}
+        };
+        const btnDel=node("button","","🗑");btnDel.type="button";btnDel.title="Löschen";btnDel.style.cssText="height:28px;padding:0 8px;border:1px solid #dc2626;border-radius:6px;background:#fff;color:#b91c1c;cursor:pointer;font-size:.8rem";
+        btnDel.onclick=async()=>{
+          if(!confirm(`Suchbegriff „${e.query}“ wirklich löschen?`))return;
+          try{await req(`/api/search-log/${encodeURIComponent(e.query)}`,{method:"DELETE"});$("settings-status").textContent=`Suchbegriff gelöscht: „${e.query}“.`;await loadSearchLog();}
+          catch(err){$("settings-status").textContent="Fehler: "+err.message;}
+        };
+        tdA.append(btnEdit,document.createTextNode(" "),btnDel);
+        tr.append(tdQ,tdC,tdT,tdA);tb.append(tr);
       });
       tbl.append(tb);slist.append(tbl);
+    };
+    const loadSearchLog=async()=>{
+      try{const sl=await req("/api/search-log");renderSearchLog(sl.queries||[]);}
+      catch(e){slist.replaceChildren(node("div","empty","Fehler beim Laden: "+e.message));}
     };
     slclear.onclick=async()=>{
       if(!confirm("Alle protokollierten Suchbegriffe wirklich löschen?"))return;
@@ -827,8 +845,7 @@ async function loadSettings(){
       catch(e){$("settings-status").textContent="Fehler: "+e.message;}
       finally{slclear.disabled=false;slclear.textContent="Bereinigen";}
     };
-    try{const sl=await req("/api/search-log");renderSearchLog(sl.queries||[]);}
-    catch(e){slist.append(node("div","empty","Fehler beim Laden: "+e.message));}
+    await loadSearchLog();
   }catch(e){$("settings-status").textContent="Fehler: "+e.message;}
 }
 async function loadOrders(){

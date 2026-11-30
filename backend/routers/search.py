@@ -181,3 +181,24 @@ def clear_search_log() -> dict:
     from services.search_log import clear_queries
     removed = clear_queries()
     return {"success": True, "removed": removed}
+
+
+class RenameRequest(BaseModel):
+    old: str
+    new: str
+
+
+@router.patch("/search-log")
+def rename_search_log(body: RenameRequest) -> dict:
+    """Benennt einen protokollierten Suchbegriff um."""
+    from services.search_log import rename_query
+    ok = rename_query(body.old, body.new)
+    return {"success": ok}
+
+
+@router.delete("/search-log/{query}")
+def delete_search_log(query: str) -> dict:
+    """Löscht einen einzelnen protokollierten Suchbegriff."""
+    from services.search_log import delete_query
+    ok = delete_query(query)
+    return {"success": ok}
