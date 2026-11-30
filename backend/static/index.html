@@ -283,7 +283,11 @@ function cartItemNode(item){
   const controls=node("div","cart-controls"), stepper=node("div","stepper");
   const minus=node("button","","−");minus.type="button";minus.onclick=()=>changeQty(item.key,item.quantity-1);
   const plus=node("button","","+");plus.type="button";plus.onclick=()=>changeQty(item.key,item.quantity+1);
-  stepper.append(minus,node("span","",String(item.quantity)),plus);controls.append(stepper);
+  const qtyInp=node("input");qtyInp.type="number";qtyInp.min="1";qtyInp.max="999";qtyInp.value=String(item.quantity);qtyInp.style.cssText="width:52px;height:28px;text-align:center;border:1px solid var(--line);border-radius:6px;padding:0 4px;font:inherit";
+  const applyQty=()=>{const v=parseInt(qtyInp.value,10);if(isNaN(v)){qtyInp.value=String(item.quantity);return;}const q=Math.max(1,Math.min(999,v));qtyInp.value=String(q);if(q!==item.quantity)changeQty(item.key,q);};
+  qtyInp.onchange=applyQty;
+  qtyInp.onkeydown=(e)=>{if(e.key==="Enter"){e.preventDefault();applyQty();qtyInp.blur();}};
+  stepper.append(minus,qtyInp,plus);controls.append(stepper);
   controls.append(node("span","cart-line-total",fmt(item.line_total)));main.append(controls);
   const rm=node("button","remove","Entfernen");rm.type="button";rm.onclick=()=>removeItem(item.key);main.append(rm);
   row.append(main);return row;
