@@ -605,16 +605,16 @@ class BoesnerScraper:
             return variant
 
         parts = urlsplit(variant.url)
-        query = dict(parse_qsl(parts.query))
-        is_configurator = any(key.startswith("group[") for key in query)
+        params = dict(parse_qsl(parts.query))
+        is_configurator = any(key.startswith("group[") for key in params)
         is_real_sku = bool(variant.sku and re.match(r"^[A-Z0-9]+_[A-Z0-9]+$", variant.sku))
 
         if is_real_sku and not is_configurator:
-            query["number"] = variant.sku
+            params["number"] = variant.sku
 
         url = urlunsplit((
             parts.scheme, parts.netloc, parts.path,
-            urlencode(query), parts.fragment
+            urlencode(params), parts.fragment
         ))
 
         soup = self.fetch(url)
