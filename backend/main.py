@@ -97,9 +97,12 @@ def _start_scheduler() -> None:
 
             sch = cfg.get("schedule") or {}
             if (sch.get("enabled") and sch.get("time") == hhmm
-                    and wd in (sch.get("weekdays") or []) and last_update != now.date()):
-                _run_update(sch.get("tasks") or ["price_images"])
-                last_update = now.date()
+                    and last_update != now.date()):
+                # Pro Wochentag (0=Mo … 6=So) individuell: ["price","images"]
+                tasks = (sch.get("days") or {}).get(str(wd)) or []
+                if tasks:
+                    _run_update(tasks)
+                    last_update = now.date()
 
             sa = cfg.get("search_automation") or {}
             if (sa.get("enabled") and sa.get("time") == hhmm

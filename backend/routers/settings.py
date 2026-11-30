@@ -167,8 +167,8 @@ def get_schedule() -> dict[str, Any]:
     data = _load_config()
     return {
         "schedule": data.get("schedule") or {
-            "enabled": False, "weekdays": [0, 1, 2, 3, 4, 5, 6],
-            "time": "02:00", "tasks": ["price_images"],
+            "enabled": False, "time": "02:00",
+            "days": {str(i): ["price", "images"] for i in range(7)},
         },
         "search_automation": data.get("search_automation") or {
             "enabled": False, "weekdays": [0, 1, 2, 3, 4, 5, 6],
