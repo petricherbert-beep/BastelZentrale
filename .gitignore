@@ -22,6 +22,8 @@ backend/.env
 __pycache__/
 *.pyc
 backend/.search_cache.json
+backend/.search_log.jsonl
+backend/.search_log.*.jsonl
 
 # Secrets / Keys / Lock-Files
 *.key

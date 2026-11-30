@@ -224,6 +224,7 @@ button,input { font:inherit; }
     <div style="display:flex;flex-direction:column;gap:16px;max-width:700px">
       <div id="settings-config"></div>
       <div id="settings-suppliers"></div>
+      <div id="settings-searchlog"></div>
     </div>
   </section>
 </main>
@@ -303,11 +304,14 @@ async function refreshCart(){try{state.cart=await req("/api/cart");renderCart();
 async function addToCart(i,btn){const p=state.products[i];if(!p)return;const o=btn.textContent;btn.disabled=true;btn.textContent="…";try{await req("/api/cart/items",{method:"POST",body:{product:p,quantity:1}});await refreshCart();btn.textContent="✓";setTimeout(()=>{btn.disabled=false;btn.textContent=o;},900);}catch(e){btn.disabled=false;btn.textContent=o;setStatus(e.message,true);}}
 async function addToMaster(p,btn){
   const o=btn.textContent;btn.disabled=true;btn.textContent="…";
-  const cat=p.category||p.color||"";
   try{
-    await req("/api/master-items",{method:"POST",body:{category:cat,own_name:p.color||p.title,title:p.title,article_number:p.article_number||"",supplier:p.shop||"",price:p.price,pack_size:p.quantity_text||"",product_url:p.product_url||"",image_url:p.image_url||""}});
-    btn.textContent="✓ Liste";setTimeout(()=>{btn.disabled=false;btn.textContent=o;},1200);
-    if(!$("tab-search").classList.contains("active")){} // kein Re-Render nötig
+    const d=await req("/api/master-items",{method:"POST",body:{category:p.category||"",own_name:p.color||p.title,title:p.title,article_number:p.article_number||"",supplier:p.shop||"",price:p.price,pack_size:p.quantity_text||"",product_url:p.product_url||"",image_url:p.image_url||""}});
+    const cat=(d&&d.item&&d.item.category)||"";
+    p.in_master=true;
+    btn.textContent=cat&&cat!=="Unklar"?"✓ "+cat:"✓ Liste";
+    btn.disabled=true;btn.style.background="#0891b2";
+    setStatus("Zur Gesamtliste hinzugefügt"+(cat?" · Kategorie: "+cat:"")+".");
+    if($("tab-master")?.classList.contains("active"))await loadMaster(true);
   }catch(e){btn.disabled=false;btn.textContent=o;setStatus("Gesamtliste: "+e.message,true);}
 }
 async function changeQty(key,q){try{state.cart=await req(`/api/cart/items/${encodeURIComponent(key)}`,{method:"PATCH",body:{quantity:q}});renderCart();}catch(e){setStatus(e.message,true);}}
@@ -788,6 +792,43 @@ async function loadSettings(){
       sc.append(ss);
       box.append(sc);
     });
+
+    // ── Protokollierte Suchbegriffe ──
+    const slbox=$("settings-searchlog");slbox.replaceChildren();
+    const slcard=node("div","");slcard.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px";
+    slcard.append(node("h3","","Suchbegriffe"));
+    const slhead=node("div","");slhead.style.cssText="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:10px";
+    slhead.append(node("span","status","","Protokollierte Suchanfragen – zum Bereinigen und für automatische Suchen."));
+    const slclear=node("button","","Bereinigen");slclear.type="button";slclear.style.cssText="height:34px;padding:0 14px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
+    slhead.append(slclear);slcard.append(slhead);
+    const slist=node("div","");slist.style.cssText="margin-top:10px;max-height:320px;overflow:auto";
+    slcard.append(slist);slbox.append(slcard);
+    const renderSearchLog=(queries)=>{
+      slist.replaceChildren();
+      if(!queries.length){slist.append(node("div","empty","Noch keine Suchbegriffe protokolliert."));return;}
+      const tbl=node("table","");tbl.style.cssText="width:100%;border-collapse:collapse;font-size:.82rem";
+      const thead=node("thead","");const hr=node("tr","");
+      ["Suchbegriff","Anzahl","Zuletzt"].forEach(h=>{const th=node("th","",h);th.style.cssText="text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel,#fff)";hr.append(th);});
+      thead.append(hr);tbl.append(thead);
+      const tb=node("tbody","");
+      queries.forEach(e=>{
+        const tr=node("tr","");
+        const tdQ=node("td","",e.query);tdQ.style.cssText="padding:6px 8px;border-bottom:1px solid var(--line)";
+        const tdC=node("td","",String(e.count));tdC.style.cssText="padding:6px 8px;border-bottom:1px solid var(--line)";
+        const tdT=node("td","",fmtDate(e.last_ts)||"—");tdT.style.cssText="padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap";
+        tr.append(tdQ,tdC,tdT);tb.append(tr);
+      });
+      tbl.append(tb);slist.append(tbl);
+    };
+    slclear.onclick=async()=>{
+      if(!confirm("Alle protokollierten Suchbegriffe wirklich löschen?"))return;
+      slclear.disabled=true;slclear.textContent="Leere …";
+      try{const d=await req("/api/search-log",{method:"DELETE"});$("settings-status").textContent=`Suchbegriffe geleert (${d.removed} Einträge).`;renderSearchLog([]);}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+      finally{slclear.disabled=false;slclear.textContent="Bereinigen";}
+    };
+    try{const sl=await req("/api/search-log");renderSearchLog(sl.queries||[]);}
+    catch(e){slist.append(node("div","empty","Fehler beim Laden: "+e.message));}
   }catch(e){$("settings-status").textContent="Fehler: "+e.message;}
 }
 async function loadOrders(){

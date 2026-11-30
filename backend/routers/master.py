@@ -25,14 +25,38 @@ class NewItem(BaseModel):
     image_url: str | None = None
 
 
+def _norm(s: str) -> str:
+    s = (s or "").lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    return "".join(ch if ch.isalnum() else " " for ch in s).strip()
+
+
+def _guess_category(title: str) -> str:
+    """Ermittelt Kategorie aus dem Titel (längster Treffer), sonst 'Unklar'."""
+    t = table("master_items")
+    cats: set[str] = set()
+    if t is not None:
+        for r in (t.select("category").eq("user_id", SYS_USER).limit(2000).execute().data or []):
+            c = (r.get("category") or "").strip()
+            if c and c != "Unklar":
+                cats.add(c)
+    nt = _norm(title)
+    best = ""
+    for c in cats:
+        nc = _norm(c)
+        if nc and nc in nt and len(c) > len(best):
+            best = c
+    return best or "Unklar"
+
+
 @router.post("")
 def add_item(body: NewItem) -> dict:
     t = table("master_items")
     if t is None:
         return {"success": False, "error": "Supabase nicht konfiguriert."}
+    category = body.category.strip() or _guess_category(body.title)
     row = {
         "user_id": SYS_USER,
-        "category": body.category,
+        "category": category,
         "own_name": body.own_name or body.title,
         "title": body.title,
         "article_number": body.article_number,

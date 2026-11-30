@@ -113,6 +113,12 @@ def search(body: SearchRequest) -> dict:
     counts: dict[str, int] = {}
     for p in master_products:
         counts[p.get("shop", "?")] = counts.get(p.get("shop", "?"), 0) + 1
+    # Suchbegriff protokollieren (für spätere Bereinigung / Auto-Suche)
+    try:
+        from services.search_log import log_query
+        log_query(query, "web")
+    except Exception:  # noqa: BLE001
+        pass
     # Online-Suche im Hintergrund starten
     import worker
     worker.enqueue_search(query)
@@ -159,3 +165,19 @@ def search_online(query: str) -> dict:
         "shops_total": result.get("shops_total", 0),
         "error": result.get("error"),
     }
+
+
+@router.get("/search-log")
+def get_search_log(limit: int = 2000) -> dict:
+    """Protokollierte Suchbegriffe (aggregiert, häufigste zuerst)."""
+    from services.search_log import list_queries
+    queries = list_queries(limit)
+    return {"queries": queries, "total": len(queries)}
+
+
+@router.delete("/search-log")
+def clear_search_log() -> dict:
+    """Löscht alle protokollierten Suchbegriffe."""
+    from services.search_log import clear_queries
+    removed = clear_queries()
+    return {"success": True, "removed": removed}
