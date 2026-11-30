@@ -785,7 +785,8 @@ def make_result(
         ),
 
         "color": (
-            product.get("color")
+            product.get("_variant_name")
+            or product.get("color")
             or product.get("colour")
             or product.get("farbe")
         ),
@@ -840,6 +841,19 @@ def make_result(
 # EINZELNE PRODUKTSEITE
 # ============================================================
 
+def extract_variant_names(html: str) -> dict[str, str]:
+    """varid → Variantenname (z. B. '228658' → 'Neutralgrau')."""
+    out: dict[str, str] = {}
+    for m in re.finditer(
+        r'data-vproduct="(\d+)"[^>]*>.*?element_artikel_varianten_text[^>]*>\s*([^<]+?)\s*<',
+        html, re.S,
+    ):
+        vid, name = m.group(1), m.group(2).strip()
+        if name:
+            out[vid] = name
+    return out
+
+
 def fetch_product(
     url: str,
 ):
@@ -857,9 +871,15 @@ def fetch_product(
         )
 
         thumbnail_url = extract_thumbnail_url(html)
+        var_map = extract_variant_names(html)
         for product in products:
             if thumbnail_url:
                 product["_thumbnail_url"] = thumbnail_url
+            offer = get_offer(product)
+            vurl = offer.get("url") or product.get("url") or url
+            vid = get_variant_id(vurl)
+            if vid and vid in var_map:
+                product["_variant_name"] = var_map[vid]
 
         return (
             url,
