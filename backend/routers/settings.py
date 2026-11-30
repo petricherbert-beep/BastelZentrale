@@ -156,6 +156,39 @@ def update_config(body: ConfigUpdate) -> dict[str, Any]:
     return {"success": True}
 
 
+class ScheduleUpdate(BaseModel):
+    schedule: dict[str, Any] | None = None
+    search_automation: dict[str, Any] | None = None
+
+
+@router.get("/schedule")
+def get_schedule() -> dict[str, Any]:
+    """Liest Zeitplan (Update + Such-Automatik)."""
+    data = _load_config()
+    return {
+        "schedule": data.get("schedule") or {
+            "enabled": False, "weekdays": [0, 1, 2, 3, 4, 5, 6],
+            "time": "02:00", "tasks": ["price_images"],
+        },
+        "search_automation": data.get("search_automation") or {
+            "enabled": False, "weekdays": [0, 1, 2, 3, 4, 5, 6],
+            "time": "03:00", "terms": [],
+        },
+    }
+
+
+@router.patch("/schedule")
+def update_schedule(body: ScheduleUpdate) -> dict[str, Any]:
+    """Speichert Zeitplan in lieferanten.json."""
+    data = _load_config()
+    if body.schedule is not None:
+        data["schedule"] = body.schedule
+    if body.search_automation is not None:
+        data["search_automation"] = body.search_automation
+    _save_config(data)
+    return {"success": True}
+
+
 @router.post("/import-master")
 def import_master() -> dict[str, Any]:
     """Importiert Bestellung.xlsm → master_items (Gesamtliste aktualisieren)."""

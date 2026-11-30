@@ -906,6 +906,91 @@ async function loadSettings(){
     catInput.onkeydown=(e)=>{if(e.key==="Enter")catAddBtn.click();};
     await loadCats();
 
+    // → Zeitplan (Update & Suche)
+    const secPlan=mkSection("Zeitplan (Update & Suche)");
+    let plan={};
+    try{plan=await req("/api/settings/schedule");}catch{}
+    const WD=["Mo","Di","Mi","Do","Fr","Sa","So"];
+    const buildWeekdays=(selected)=>{
+      const wrap=node("div","");wrap.style.cssText="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px";
+      const boxes=[];
+      WD.forEach((lbl,i)=>{
+        const lab=node("label","");lab.style.cssText="display:flex;align-items:center;gap:4px;font-size:.8rem;border:1px solid var(--line);border-radius:6px;padding:4px 8px;cursor:pointer";
+        const cb=node("input","");cb.type="checkbox";cb.checked=(selected||[]).includes(i);cb.style.cssText="margin:0";
+        lab.append(cb,document.createTextNode(lbl));wrap.append(lab);boxes.push(cb);
+      });
+      wrap._boxes=boxes;return wrap;
+    };
+    const readWeekdays=(wrap)=>wrap._boxes.map((b,i)=>b.checked?i:-1).filter(i=>i>=0);
+    const fieldRow=(label,input)=>{
+      const wrap=node("div","");wrap.style.cssText="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap";
+      wrap.append(node("label","",label));wrap.append(input);return wrap;
+    };
+    const sectionTitle=(txt)=>{const h=node("div","",txt);h.style.cssText="font-weight:700;font-size:.82rem;margin-top:12px";return h;};
+
+    // Update
+    const upd=plan.schedule||{};
+    secPlan.append(sectionTitle("Gesamtliste-Update"));
+    const updEnabled=node("input","");updEnabled.type="checkbox";updEnabled.checked=!!upd.enabled;updEnabled.style.cssText="margin:0";
+    secPlan.append(fieldRow("Aktiv",updEnabled));
+    const updDays=buildWeekdays(upd.weekdays||[0,1,2,3,4,5,6]);secPlan.append(fieldRow("Wochentage",updDays));
+    const updTime=node("input","");updTime.type="time";updTime.value=upd.time||"02:00";updTime.style.cssText="height:34px;border:1px solid var(--line);border-radius:8px;padding:0 8px";
+    secPlan.append(fieldRow("Uhrzeit",updTime));
+    const taskDefs=[["price_images","Preise + Bilder"],["price","nur Preise"],["images","nur Bilder"]];
+    const taskBoxes={};
+    const taskWrap=node("div","");taskWrap.style.cssText="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px";
+    taskDefs.forEach(([val,lbl])=>{
+      const lab=node("label","");lab.style.cssText="display:flex;align-items:center;gap:4px;font-size:.8rem;cursor:pointer";
+      const cb=node("input","");cb.type="checkbox";cb.checked=(upd.tasks||["price_images"]).includes(val);cb.style.cssText="margin:0";
+      lab.append(cb,document.createTextNode(lbl));taskWrap.append(lab);taskBoxes[val]=cb;
+    });
+    secPlan.append(fieldRow("Aufgaben",taskWrap));
+
+    // Suche
+    const sa=plan.search_automation||{};
+    secPlan.append(sectionTitle("Such-Automatik"));
+    const saEnabled=node("input","");saEnabled.type="checkbox";saEnabled.checked=!!sa.enabled;saEnabled.style.cssText="margin:0";
+    secPlan.append(fieldRow("Aktiv",saEnabled));
+    const saDays=buildWeekdays(sa.weekdays||[0,1,2,3,4,5,6]);secPlan.append(fieldRow("Wochentage",saDays));
+    const saTime=node("input","");saTime.type="time";saTime.value=sa.time||"03:00";saTime.style.cssText="height:34px;border:1px solid var(--line);border-radius:8px;padding:0 8px";
+    secPlan.append(fieldRow("Uhrzeit",saTime));
+    const termAddRow=node("div","");termAddRow.style.cssText="display:flex;gap:8px;margin-top:8px";
+    const termInput=node("input","");termInput.type="text";termInput.placeholder="Suchbegriff …";termInput.style.cssText="flex:1;height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;min-width:0";
+    const termAddBtn=node("button","","Hinzufügen");termAddBtn.type="button";termAddBtn.style.cssText="height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
+    termAddRow.append(termInput,termAddBtn);
+    const termList=node("div","");termList.style.cssText="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px";
+    secPlan.append(fieldRow("Suchbegriffe",termList),termAddRow);
+    const terms=[...(sa.terms||[])];
+    const renderTerms=()=>{
+      termList.replaceChildren();
+      if(!terms.length){termList.append(node("span","status","Keine Begriffe."));return;}
+      terms.forEach((t,i)=>{
+        const chip=node("div","");chip.style.cssText="display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:.82rem;background:#fff";
+        chip.append(node("span","",t));
+        const ed=node("button","","✎");ed.type="button";ed.style.cssText="border:0;background:transparent;cursor:pointer;font-size:.8rem";
+        ed.onclick=()=>{const nv=prompt("Suchbegriff ändern:",t);if(nv===null)return;const x=nv.trim();if(!x)return;terms[i]=x;renderTerms();};
+        const del=node("button","","🗑");del.type="button";del.style.cssText="border:0;background:transparent;cursor:pointer;font-size:.8rem;color:#b91c1c";
+        del.onclick=()=>{terms.splice(i,1);renderTerms();};
+        chip.append(ed,del);termList.append(chip);
+      });
+    };
+    termAddBtn.onclick=()=>{const t=termInput.value.trim();if(!t)return;terms.push(t);termInput.value="";renderTerms();};
+    termInput.onkeydown=(e)=>{if(e.key==="Enter")termAddBtn.click();};
+    renderTerms();
+    const planSave=node("button","","Zeitplan speichern");planSave.type="button";planSave.style.cssText="margin-top:14px;height:36px;padding:0 16px;border:0;border-radius:8px;background:var(--accent,#2563eb);color:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
+    planSave.onclick=async()=>{
+      const tasks=taskDefs.filter(([v])=>taskBoxes[v].checked).map(([v])=>v);
+      const body={
+        schedule:{enabled:updEnabled.checked,weekdays:readWeekdays(updDays),time:updTime.value||"02:00",tasks:tasks.length?tasks:["price_images"]},
+        search_automation:{enabled:saEnabled.checked,weekdays:readWeekdays(saDays),time:saTime.value||"03:00",terms:[...terms]},
+      };
+      planSave.disabled=true;planSave.textContent="Speichere …";
+      try{await req("/api/settings/schedule",{method:"PATCH",body});$("settings-status").textContent="Zeitplan gespeichert.";}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+      finally{planSave.disabled=false;planSave.textContent="Zeitplan speichern";}
+    };
+    secPlan.append(planSave);
+
     clbox.append(clcard);
   }catch(e){$("settings-status").textContent="Fehler: "+e.message;}
 }

@@ -218,6 +218,40 @@ def enqueue(job: dict[str, Any]) -> dict[str, Any]:
     return {"success": True, "queued": job, "pending": _queue.qsize()}
 
 
+def run_automation_search(terms: list[str]) -> dict[str, Any]:
+    """Führt mehrere Suchen nacheinander aus (alle Shops) und füllt den Cache.
+
+    Läuft sequenziell, damit ein Begriff nach dem anderen durchsucht wird.
+    """
+    from services.search_service import SearchService
+    terms = [t for t in (terms or []) if (t or "").strip()]
+    if not terms:
+        return {"success": True, "done": [], "failed": []}
+    svc = SearchService()
+    try:
+        shop_names = svc.shop_names
+    except Exception:  # noqa: BLE001
+        shop_names = []
+    done: list[str] = []
+    failed: list[str] = []
+    for term in terms:
+        try:
+            products = svc.search(term)
+        except Exception:  # noqa: BLE001
+            failed.append(term)
+            continue
+        entry = {
+            "products": products, "done": True, "refreshing": False,
+            "shops_done": list(shop_names), "shops_total": len(shop_names),
+            "ts": time.time(),
+        }
+        with _search_lock:
+            _search_results[term] = entry
+        _save_cache(term, entry)
+        done.append(term)
+    return {"success": True, "done": done, "failed": failed}
+
+
 # ================================ Such-Worker ================================
 def _publish(query: str, products: list, shops_done: list, shop_total: int, is_refresh: bool) -> None:
     """Zwischenstand sichtbar machen (inkrementell)."""

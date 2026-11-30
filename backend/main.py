@@ -62,24 +62,57 @@ def _start_keepalive() -> None:
 
 
 def _start_scheduler() -> None:
-    """Preis-Update alle 3 Tage nachts (02:00) – nur sinnvoll auf Always-on-Hosts."""
+    """Konfigurierbarer Zeitplaner (Wochentage + Uhrzeit) für Updates und Suche.
+
+    Konfiguration in lieferanten.json:
+      schedule:          {enabled, weekdays:[0-6], time:"HH:MM", tasks:[...]}
+      search_automation: {enabled, weekdays:[0-6], time:"HH:MM", terms:[...]}
+    """
     import datetime
     import threading
     import time
 
+    def _read_cfg() -> dict:
+        try:
+            from routers.settings import _load_config
+            return _load_config()
+        except Exception:  # noqa: BLE001
+            return {}
+
+    def _run_update(tasks: list[str]) -> None:
+        import worker
+        if "price_images" in tasks or "price" in tasks:
+            worker.enqueue({"kind": "price_check", "limit": 100000, "all": True})
+        if "price_images" in tasks or "images" in tasks:
+            worker.enqueue({"kind": "images_all", "max_batches": 30, "batch": 50})
+
     def _loop() -> None:
+        last_update: datetime.date | None = None
+        last_search: datetime.date | None = None
         while True:
             now = datetime.datetime.now()
-            run = now.replace(hour=2, minute=0, second=0, microsecond=0)
-            if run <= now:
-                run += datetime.timedelta(days=1)
-            time.sleep(max(1.0, (run - now).total_seconds()))
-            try:
-                import worker
-                worker.enqueue({"kind": "price_check", "limit": 100000, "all": True})
-            except Exception:  # noqa: BLE001
-                pass
-            time.sleep(3 * 24 * 3600)  # alle 3 Tage
+            wd = now.weekday()  # 0=Mo … 6=So
+            hhmm = now.strftime("%H:%M")
+            cfg = _read_cfg()
+
+            sch = cfg.get("schedule") or {}
+            if (sch.get("enabled") and sch.get("time") == hhmm
+                    and wd in (sch.get("weekdays") or []) and last_update != now.date()):
+                _run_update(sch.get("tasks") or ["price_images"])
+                last_update = now.date()
+
+            sa = cfg.get("search_automation") or {}
+            if (sa.get("enabled") and sa.get("time") == hhmm
+                    and wd in (sa.get("weekdays") or []) and last_search != now.date()):
+                terms = [t for t in (sa.get("terms") or []) if (t or "").strip()]
+                if terms:
+                    import worker
+                    threading.Thread(
+                        target=worker.run_automation_search, args=(terms,), daemon=True
+                    ).start()
+                last_search = now.date()
+
+            time.sleep(20)
 
     threading.Thread(target=_loop, daemon=True).start()
 
