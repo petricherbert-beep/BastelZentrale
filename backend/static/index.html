@@ -213,7 +213,7 @@ button,input { font:inherit; }
 
 <main class="layout panel" id="tab-orders" style="grid-template-columns:1fr">
   <section class="results-pane">
-    <div class="results-head"><div><h2>Bestellhistorie</h2><p id="orders-status" class="status">Bereit.</p></div></div>
+    <div class="results-head"><div><h2>Bestellhistorie</h2><p id="orders-status" class="status">Bereit.</p></div><a id="orders-export-all" class="btn" href="/api/settings/orders/export.xlsx" style="height:36px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:#fff;color:inherit;text-decoration:none;font-weight:700;font-size:.8rem;display:inline-flex;align-items:center;white-space:nowrap">Alle als XLSX</a></div>
     <div id="orders-list"></div>
   </section>
 </main>
@@ -921,6 +921,9 @@ async function loadOrders(){
       const head=node("div","");head.style.cssText="display:flex;justify-content:space-between;align-items:center;cursor:pointer";
       head.append(node("h3","",dt));
       const right=node("div","");right.style.cssText="display:flex;align-items:center;gap:10px";
+      const xls=node("a","","XLSX");xls.href=`/api/settings/orders/${o.id}.xlsx`;xls.style.cssText="height:28px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:inherit;text-decoration:none;font-weight:700;font-size:.72rem;display:inline-flex;align-items:center";
+      xls.onclick=(e)=>{e.stopPropagation();};
+      right.append(xls);
       const del=node("button","","Löschen");del.style.cssText="height:28px;padding:0 10px;border:1px solid var(--danger,#ef4444);border-radius:8px;background:#fff;color:var(--danger,#ef4444);cursor:pointer;font-weight:700;font-size:.72rem";
       del.onclick=async(e)=>{e.stopPropagation();if(!confirm("Bestellung löschen?"))return;try{await req(`/api/settings/orders/${o.id}`,{method:"DELETE"});await loadOrders();}catch(err){$("orders-status").textContent="Fehler: "+err.message;}};
       right.append(del);

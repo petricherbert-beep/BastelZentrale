@@ -1,6 +1,7 @@
 """Einstellungen-Endpunkte (Lieferanten, Konfiguration, Master-Import)."""
 from __future__ import annotations
 
+import io
 import json
 import sys
 from pathlib import Path
@@ -182,10 +183,14 @@ def import_master() -> dict[str, Any]:
 @router.get("/orders")
 def list_orders() -> dict[str, Any]:
     """Listet Bestellhistorie."""
+    return {"orders": _load_orders(50)}
+
+
+def _load_orders(limit: int = 50) -> list[dict[str, Any]]:
     t = table("orders")
     if t is None:
-        return {"orders": []}
-    rows = t.select("*").eq("user_id", "00000000-0000-0000-0000-000000000001").order("created_at", desc=True).limit(50).execute().data or []
+        return []
+    rows = t.select("*").eq("user_id", SYS_USER).order("created_at", desc=True).limit(limit).execute().data or []
     out = []
     for r in rows:
         items = []
@@ -212,7 +217,7 @@ def list_orders() -> dict[str, Any]:
                        "image_url": it.get("image_url", ""),
                        "color": it.get("color", "")} for it in items],
         })
-    return {"orders": out}
+    return out
 
 
 @router.delete("/orders/{order_id}")
@@ -221,8 +226,107 @@ def delete_order(order_id: str) -> dict[str, Any]:
     t = table("orders")
     if t is None:
         return {"success": False, "error": "Supabase nicht konfiguriert."}
-    t.delete().eq("id", order_id).eq("user_id", "00000000-0000-0000-0000-000000000001").execute()
+    t.delete().eq("id", order_id).eq("user_id", SYS_USER).execute()
     return {"success": True}
+
+
+_XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_EUR_FMT = '#,##0.00 " €"'
+_ORDER_HEADER = ["Datum", "Bestellung", "Lieferant", "Artikelnummer",
+                 "Bezeichnung", "Menge", "Preis/Stück", "Gesamt"]
+
+
+def _xlsx_response(wb, filename: str):
+    from fastapi import Response
+    buf = io.BytesIO()
+    wb.save(buf)
+    return Response(
+        content=buf.getvalue(),
+        media_type=_XLSX_MEDIA,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _order_rows(o: dict[str, Any]):
+    for it in o.get("items", []):
+        yield [o.get("date"), o.get("id"), it.get("shop", ""), it.get("article_number", ""),
+               it.get("title", ""), it.get("quantity", 1), it.get("price", 0), it.get("line_total", 0)]
+
+
+@router.get("/orders/export.xlsx")
+def export_all_orders_xlsx():
+    """Alle Bestellungen als XLSX (Rohtabelle + Statistik-Blatt)."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font
+
+    orders = _load_orders(limit=100000)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Bestellungen"
+    ws.append(_ORDER_HEADER)
+    for c in ws[1]:
+        c.font = Font(bold=True)
+        c.alignment = Alignment(horizontal="center")
+    for o in orders:
+        for row in _order_rows(o):
+            ws.append(row)
+    for col in ("G", "H"):
+        for cell in ws[col][1:]:
+            cell.number_format = _EUR_FMT
+
+    # Statistik: je Artikel (Lieferant + Artikelnummer + Bezeichnung)
+    agg: dict[tuple, dict[str, Any]] = {}
+    for o in orders:
+        for it in o.get("items", []):
+            key = (it.get("shop", ""), it.get("article_number", ""), it.get("title", ""))
+            e = agg.get(key)
+            if e is None:
+                e = {"qty": 0.0, "spend": 0.0, "orders": set()}
+                agg[key] = e
+            e["qty"] += float(it.get("quantity", 1) or 0)
+            e["spend"] += float(it.get("line_total", 0) or 0)
+            e["orders"].add(o.get("id"))
+
+    ws2 = wb.create_sheet("Statistik")
+    ws2.append(["Lieferant", "Artikelnummer", "Bezeichnung",
+                "Gesamtmenge", "Gesamtausgaben", "Bestellungen"])
+    for c in ws2[1]:
+        c.font = Font(bold=True)
+        c.alignment = Alignment(horizontal="center")
+    for (shop, art, title), e in sorted(agg.items(), key=lambda kv: -kv[1]["spend"]):
+        ws2.append([shop, art, title, round(e["qty"], 3), round(e["spend"], 2), len(e["orders"])])
+    for cell in ws2["E"][1:]:
+        cell.number_format = _EUR_FMT
+    ws2.column_dimensions["C"].width = 50
+
+    return _xlsx_response(wb, "Bestellungen.xlsx")
+
+
+@router.get("/orders/{order_id}.xlsx")
+def export_order_xlsx(order_id: str):
+    """Eine einzelne Bestellung als XLSX."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font
+
+    order = next((o for o in _load_orders(limit=100000) if str(o.get("id")) == str(order_id)), None)
+    if order is None:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Bestellung"
+    ws.append(_ORDER_HEADER)
+    for c in ws[1]:
+        c.font = Font(bold=True)
+        c.alignment = Alignment(horizontal="center")
+    for row in _order_rows(order):
+        ws.append(row)
+    for col in ("G", "H"):
+        for cell in ws[col][1:]:
+            cell.number_format = _EUR_FMT
+    ws.column_dimensions["E"].width = 50
+    return _xlsx_response(wb, f"Bestellung_{order_id}.xlsx")
 
 
 @router.post("/dedup-master")
