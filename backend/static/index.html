@@ -723,13 +723,27 @@ async function loadCheckStatus(){
 }
 $("master-check-btn").onclick=async()=>{
   const btn=$("master-check-btn");btn.disabled=true;btn.textContent="Prüfung läuft …";
-  $("master-status").textContent="Preis-Prüfung im Hintergrund (Shop-Erreichbarkeit + Retry, Löschung erst nach 2 Tagen) …";
+  $("master-status").textContent="Preis-Prüfung wird gestartet …";
+  let poll=null;
   try{
-    const d=await req("/api/jobs/price-check?limit=100",{method:"POST"});
-    $("master-status").textContent=`Preis-Prüfung eingereiht (${d.pending} Jobs offen). Ergebnisse in ~1-2 Min.`;
-    setTimeout(async()=>{const s=await req("/api/jobs/status");$("master-status").textContent=`Geprüft: ${s.price_checks} · Gelöscht: ${s.deleted} · Offen: ${s.pending}`;await loadMaster(true);loadCheckStatus();},60000);
-  }catch(e){$("master-status").textContent="Fehler: "+e.message;}
-  finally{btn.disabled=false;btn.textContent="Preis-Prüfung";}
+    await req("/api/jobs/price-check?all=true",{method:"POST"});
+    poll=setInterval(async()=>{
+      try{
+        const s=await req("/api/jobs/status");
+        if(s.pc_total>0){
+          $("master-status").textContent=`Preis-Prüfung: ${s.pc_current} von ${s.pc_total}`;
+          if(s.pc_current>=s.pc_total){
+            clearInterval(poll);poll=null;
+            $("master-status").textContent=`Geprüft: ${s.price_checks} · Gelöscht: ${s.deleted} · Offen: ${s.pending}`;
+            btn.disabled=false;btn.textContent="Preis-Prüfung";
+            await loadMaster(true);loadCheckStatus();
+          }
+        }else{
+          $("master-status").textContent=`Preis-Prüfung läuft … (offen: ${s.pending})`;
+        }
+      }catch{}
+    },1000);
+  }catch(e){$("master-status").textContent="Fehler: "+e.message;btn.disabled=false;btn.textContent="Preis-Prüfung";}
 };
 $("master-xlsx-btn").onclick=()=>{ window.location.href="/api/master-items/export.xlsx"; };
 async function loadSettings(){

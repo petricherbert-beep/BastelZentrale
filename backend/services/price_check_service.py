@@ -113,7 +113,7 @@ def _article_found(item: dict[str, Any]) -> tuple[bool, bool, str | None]:
 
 
 class PriceCheckService:
-    def run(self, limit: int = 100, all_items: bool = False) -> dict[str, Any]:
+    def run(self, limit: int = 100, all_items: bool = False, progress=None) -> dict[str, Any]:
         t = table("master_items")
         if t is None:
             return {"success": False, "error": "Supabase nicht konfiguriert."}
@@ -130,8 +130,13 @@ class PriceCheckService:
         today = date.today().isoformat()
         checked = deleted = 0
         shop_cache: dict[str, bool] = {}
+        total = len(rows)
+        if progress:
+            progress(0, total)
 
-        for it in rows:
+        for idx, it in enumerate(rows):
+            if progress:
+                progress(idx + 1, total)
             supplier = it.get("supplier", "")
             # 1. Shop-Erreichbarkeit (gecacht)
             if supplier not in shop_cache:

@@ -37,8 +37,10 @@ def enqueue_images_all(max_batches: int = Query(30, ge=1, le=100)) -> dict:
 
 
 @router.post("/price-check")
-def enqueue_price_check(limit: int = Query(100, ge=1, le=500)) -> dict:
-    return worker.enqueue({"kind": "price_check", "limit": limit})
+def enqueue_price_check(limit: int = Query(100, ge=1, le=500),
+                        all: bool = Query(False)) -> dict:
+    worker.reset_pc_progress()
+    return worker.enqueue({"kind": "price_check", "limit": limit, "all": all})
 
 
 @router.get("/status")

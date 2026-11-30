@@ -29,7 +29,8 @@ from services.price_check_service import PriceCheckService
 _queue: queue.Queue[dict[str, Any]] = queue.Queue()
 _worker: threading.Thread | None = None
 _lock = threading.Lock()
-_stats = {"processed": 0, "images": 0, "price_checks": 0, "deleted": 0, "running": False}
+_stats = {"processed": 0, "images": 0, "price_checks": 0, "deleted": 0, "running": False,
+          "pc_current": 0, "pc_total": 0}
 
 # --- Suche: eigener Thread + Prioritäts-Queue ---
 _search_queue: queue.PriorityQueue = queue.PriorityQueue()
@@ -190,7 +191,17 @@ def _worker_loop() -> None:
                     _stats["images"] += res.get("downloaded", 0)
             elif kind == "price_check":
                 svc = PriceCheckService()
-                res = svc.run(limit=int(job.get("limit", 100)), all_items=bool(job.get("all", False)))
+
+                def _prog(cur, tot):
+                    with _lock:
+                        _stats["pc_current"] = cur
+                        _stats["pc_total"] = tot
+
+                with _lock:
+                    _stats["pc_current"] = 0
+                    _stats["pc_total"] = 0
+                res = svc.run(limit=int(job.get("limit", 100)),
+                              all_items=bool(job.get("all", False)), progress=_prog)
                 with _lock:
                     _stats["price_checks"] += res.get("checked", 0)
                     _stats["deleted"] += res.get("deleted", 0)
@@ -423,6 +434,12 @@ def get_search_result(query: str) -> dict[str, Any]:
         if query in _search_pending:
             return {"done": False, "products": []}
     return {"done": False, "products": [], "not_started": True}
+
+
+def reset_pc_progress() -> None:
+    with _lock:
+        _stats["pc_current"] = 0
+        _stats["pc_total"] = 0
 
 
 def status() -> dict[str, Any]:
