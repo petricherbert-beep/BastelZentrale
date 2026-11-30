@@ -96,10 +96,15 @@ class InventoryService:
         if t is None:
             return {}
         cat = _norm(category)
-        query = t.select("own_name,image_url,category").eq("user_id", SYS_USER).not_.is_("image_url", "null")
-        if cat:
-            query = query.ilike("category", f"%{category}%")
-        rows = query.limit(2000).execute().data or []
+        from db import fetch_all
+
+        def _build(o, ps):
+            q = t.select("own_name,image_url,category").eq("user_id", SYS_USER).not_.is_("image_url", "null")
+            if cat:
+                q = q.ilike("category", f"%{category}%")
+            return q.range(o, o + ps - 1).execute().data
+
+        rows = fetch_all(_build)
         idx: dict[str, str] = {}
         for r in rows:
             if r.get("image_url"):
@@ -195,7 +200,8 @@ class InventoryService:
         t = table("master_items")
         if t is None:
             return []
-        rows = t.select("*").eq("user_id", SYS_USER).limit(2000).execute().data or []
+        from db import fetch_all
+        rows = fetch_all(lambda o, ps: t.select("*").eq("user_id", SYS_USER).range(o, o + ps - 1).execute().data)
         target = _norm(own_name)
         cat = _norm(category)
         variants = []

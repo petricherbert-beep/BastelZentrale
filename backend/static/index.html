@@ -224,6 +224,7 @@ button,input { font:inherit; }
     <div style="display:flex;flex-direction:column;gap:16px;max-width:700px">
       <div id="settings-config"></div>
       <div id="settings-suppliers"></div>
+      <div id="settings-categories"></div>
       <div id="settings-searchlog"></div>
     </div>
   </section>
@@ -792,6 +793,51 @@ async function loadSettings(){
       sc.append(ss);
       box.append(sc);
     });
+
+    // ── Kategorien verwalten ──
+    const catbox=$("settings-categories");catbox.replaceChildren();
+    const catcard=node("div","");catcard.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px";
+    catcard.append(node("h3","","Kategorien"));
+    const catAddRow=node("div","");catAddRow.style.cssText="display:flex;gap:8px;margin-top:8px";
+    const catInput=node("input","");catInput.type="text";catInput.placeholder="Neue Kategorie …";catInput.style.cssText="flex:1;height:36px;border:1px solid var(--line);border-radius:8px;padding:0 10px;min-width:0";
+    const catAddBtn=node("button","","Hinzufügen");catAddBtn.type="button";catAddBtn.style.cssText="height:36px;padding:0 14px;border:0;border-radius:8px;background:var(--accent,#2563eb);color:#fff;cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
+    catAddRow.append(catInput,catAddBtn);catcard.append(catAddRow);
+    const catList=node("div","");catList.style.cssText="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px";
+    catcard.append(catList);catbox.append(catcard);
+    const renderCats=(cats)=>{
+      catList.replaceChildren();
+      if(!cats.length){catList.append(node("div","empty","Keine Kategorien."));return;}
+      cats.forEach(c=>{
+        const chip=node("div","");chip.style.cssText="display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:.82rem;background:#fff";
+        chip.append(node("span","",c));
+        const ed=node("button","","✎");ed.type="button";ed.title="Bearbeiten";ed.style.cssText="border:0;background:transparent;cursor:pointer;font-size:.8rem";
+        ed.onclick=async()=>{
+          const nv=prompt("Kategorie umbenennen:",c);if(nv===null)return;const t=nv.trim();if(!t||t===c)return;
+          try{await req("/api/master-items/categories/rename",{method:"PATCH",body:{old:c,new:t}});$("settings-status").textContent=`Kategorie geändert: „${t}“.`;await loadCats();}
+          catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+        };
+        const del=node("button","","🗑");del.type="button";del.title="Löschen";del.style.cssText="border:0;background:transparent;cursor:pointer;font-size:.8rem;color:#b91c1c";
+        del.onclick=async()=>{
+          if(!confirm(`Kategorie „${c}“ löschen? Enthaltene Artikel werden nach „Unklar“ verschoben.`))return;
+          try{await req(`/api/master-items/categories/${encodeURIComponent(c)}`,{method:"DELETE"});$("settings-status").textContent=`Kategorie gelöscht: „${c}“.`;await loadCats();}
+          catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+        };
+        chip.append(ed,del);catList.append(chip);
+      });
+    };
+    const loadCats=async()=>{
+      try{const d=await req("/api/master-items/categories");renderCats(d.categories||[]);}
+      catch(e){catList.replaceChildren(node("div","empty","Fehler: "+e.message));}
+    };
+    catAddBtn.onclick=async()=>{
+      const t=catInput.value.trim();if(!t)return;
+      catAddBtn.disabled=true;catAddBtn.textContent="…";
+      try{await req("/api/master-items/categories",{method:"POST",body:{name:t}});catInput.value="";$("settings-status").textContent=`Kategorie hinzugefügt: „${t}“.`;await loadCats();}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+      finally{catAddBtn.disabled=false;catAddBtn.textContent="Hinzufügen";}
+    };
+    catInput.onkeydown=(e)=>{if(e.key==="Enter")catAddBtn.click();};
+    await loadCats();
 
     // ── Protokollierte Suchbegriffe ──
     const slbox=$("settings-searchlog");slbox.replaceChildren();

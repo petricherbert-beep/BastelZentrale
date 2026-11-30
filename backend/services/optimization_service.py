@@ -134,7 +134,8 @@ class CartOptimizationService:
 
         # master_items für Varianten
         mt = table("master_items")
-        master = mt.select("*").eq("user_id", SYS_USER).limit(2000).execute().data or []
+        from db import fetch_all
+        master = fetch_all(lambda o, ps: mt.select("*").eq("user_id", SYS_USER).range(o, o + ps - 1).execute().data)
 
         # Vorher-Zuordnung (Ist)
         before = []

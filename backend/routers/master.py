@@ -31,21 +31,32 @@ def _norm(s: str) -> str:
 
 
 def _all_categories() -> set[str]:
-    """Alle vorhandenen Kategorien (paginiert, Supabase max-rows ~1000)."""
-    t = table("master_items")
+    """Alle Kategorien: aus master_items + categories-Tabelle (paginiert)."""
     cats: set[str] = set()
-    if t is None:
-        return cats
-    offset = 0
-    while True:
-        page = t.select("category").eq("user_id", SYS_USER).range(offset, offset + 999).execute().data or []
-        for r in page:
-            c = (r.get("category") or "").strip()
-            if c:
-                cats.add(c)
-        if len(page) < 1000:
-            break
-        offset += 1000
+    t = table("master_items")
+    if t is not None:
+        offset = 0
+        while True:
+            page = t.select("category").eq("user_id", SYS_USER).range(offset, offset + 999).execute().data or []
+            for r in page:
+                c = (r.get("category") or "").strip()
+                if c:
+                    cats.add(c)
+            if len(page) < 1000:
+                break
+            offset += 1000
+    ct = table("categories")
+    if ct is not None:
+        offset = 0
+        while True:
+            page = ct.select("name").eq("user_id", SYS_USER).range(offset, offset + 999).execute().data or []
+            for r in page:
+                n = (r.get("name") or "").strip()
+                if n:
+                    cats.add(n)
+            if len(page) < 1000:
+                break
+            offset += 1000
     return cats
 
 
@@ -262,3 +273,64 @@ def export_xlsx() -> Response:
 @router.get("/categories")
 def categories() -> dict:
     return {"categories": sorted(_all_categories())}
+
+
+class CatName(BaseModel):
+    name: str
+
+
+class CatRename(BaseModel):
+    old: str
+    new: str
+
+
+@router.post("/categories")
+def add_category(body: CatName) -> dict:
+    name = body.name.strip()
+    if not name:
+        return {"success": False, "error": "Name leer."}
+    ct = table("categories")
+    if ct is None:
+        return {"success": False, "error": "Supabase nicht konfiguriert."}
+    try:
+        ct.upsert({"user_id": SYS_USER, "name": name}, on_conflict="user_id,name").execute()
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "error": str(exc)}
+    return {"success": True, "category": name}
+
+
+@router.patch("/categories/rename")
+def rename_category(body: CatRename) -> dict:
+    old = body.old.strip()
+    new = body.new.strip()
+    if not old or not new or old == new:
+        return {"success": False, "error": "Ungültiger Name."}
+    ct = table("categories")
+    mt = table("master_items")
+    try:
+        if ct is not None:
+            ct.delete().eq("user_id", SYS_USER).eq("name", old).execute()
+            ct.upsert({"user_id": SYS_USER, "name": new}, on_conflict="user_id,name").execute()
+        if mt is not None:
+            mt.update({"category": new}).eq("user_id", SYS_USER).eq("category", old).execute()
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "error": str(exc)}
+    return {"success": True}
+
+
+@router.delete("/categories/{name}")
+def delete_category(name: str) -> dict:
+    name = name.strip()
+    if not name:
+        return {"success": False, "error": "Name leer."}
+    ct = table("categories")
+    mt = table("master_items")
+    try:
+        if ct is not None:
+            ct.delete().eq("user_id", SYS_USER).eq("name", name).execute()
+        if mt is not None:
+            # Items dieser Kategorie nach "Unklar" verschieben (sonst bleibt sie sichtbar)
+            mt.update({"category": "Unklar"}).eq("user_id", SYS_USER).eq("category", name).execute()
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "error": str(exc)}
+    return {"success": True}

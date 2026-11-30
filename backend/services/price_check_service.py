@@ -116,11 +116,16 @@ class PriceCheckService:
         t = table("master_items")
         if t is None:
             return {"success": False, "error": "Supabase nicht konfiguriert."}
-        q = (t.select("id,supplier,product_url,check_status,not_found_count,last_check_day,title,pack_size")
-             .eq("user_id", SYS_USER))
-        if not all_items:
-            q = q.neq("check_status", "ok")
-        rows = q.limit(limit).execute().data or []
+        from db import fetch_all
+
+        def _build(o, ps):
+            q = (t.select("id,supplier,product_url,check_status,not_found_count,last_check_day,title,pack_size")
+                 .eq("user_id", SYS_USER))
+            if not all_items:
+                q = q.neq("check_status", "ok")
+            return q.range(o, o + ps - 1).execute().data
+
+        rows = fetch_all(_build, limit=(None if all_items else limit))
         today = date.today().isoformat()
         checked = deleted = 0
         shop_cache: dict[str, bool] = {}

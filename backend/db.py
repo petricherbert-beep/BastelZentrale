@@ -52,3 +52,27 @@ def select_all(name: str, limit: int = 1000) -> list[dict[str, Any]]:
         return res.data or []
     except Exception:  # noqa: BLE001
         return []
+
+
+def fetch_all(build, page_size: int = 1000, limit: int | None = None) -> list[dict[str, Any]]:
+    """Paginierter Fetch (Supabase max-rows ~1000 pro Query).
+
+    build(offset, page_size) -> list[dict]  (baut die Query und führt sie aus).
+    limit=None  -> alle Zeilen; limit=N -> höchstens N Zeilen.
+    """
+    rows: list[dict[str, Any]] = []
+    offset = 0
+    while True:
+        remaining = None if limit is None else limit - len(rows)
+        if remaining is not None and remaining <= 0:
+            break
+        ps = page_size if remaining is None else min(page_size, remaining)
+        try:
+            page = build(offset, ps) or []
+        except Exception:  # noqa: BLE001
+            break
+        rows.extend(page)
+        if len(page) < ps:
+            break
+        offset += ps
+    return rows
