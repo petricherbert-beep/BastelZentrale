@@ -1296,12 +1296,22 @@ def score_product(
 # DOPPELTE PRODUKTE
 # ============================================================
 
+def _price_value(product: Product) -> float:
+    try:
+        return float(product.price)
+    except (TypeError, ValueError):
+        return float("inf")
+
+
 def deduplicate_products(
     products: list[Product],
 ) -> list[Product]:
 
-    unique = []
-    seen = set()
+    # Pro Schlüssel (Shop + Artikel bzw. URL) die GÜNSTIGSTE Variante behalten.
+    # Verhindert, dass bei Produkten mit vielen Varianten (z. B. VBS
+    # "Keilrahmen Leinen" mit 20 Größen) eine zufällige Variante übrig bleibt.
+    best: dict[tuple, Product] = {}
+    order: list[tuple] = []
 
     for product in products:
         shop = normalize_text(product.shop)
@@ -1316,13 +1326,13 @@ def deduplicate_products(
         else:
             key = (shop, title)
 
-        if key in seen:
-            continue
+        if key not in best:
+            best[key] = product
+            order.append(key)
+        elif _price_value(product) < _price_value(best[key]):
+            best[key] = product
 
-        seen.add(key)
-        unique.append(product)
-
-    return unique
+    return [best[key] for key in order]
 
 
 # ============================================================
