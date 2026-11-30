@@ -31,7 +31,8 @@ SHOP_HOME = {
     "VBS": "https://www.vbs-hobby.at/",
     "Winkler": "https://www.winklerschulbedarf.at/",
     "Opitec": "https://www.opitec.at/",
-    "Irseer": "https://www.irseer.at/",
+    "Irseer": "https://ikv-shop.de/",
+    "IKV": "https://ikv-shop.de/",
 }
 RETRIES = 3
 RETRY_DELAY = 2.0
