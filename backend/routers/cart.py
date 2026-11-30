@@ -30,7 +30,8 @@ def _snapshot() -> dict[str, Any]:
     t = table("cart_items")
     if t is None:
         return {"items": [], "count": 0, "total": 0.0, "currency": "EUR"}
-    rows = t.select("*").eq("user_id", SYS_USER).execute().data or []
+    rows = (t.select("*").eq("user_id", SYS_USER)
+            .order("added_at").order("id").execute().data or [])
     items, total, count = [], 0.0, 0
     for r in rows:
         p = r.get("product") or {}
