@@ -112,6 +112,40 @@ def _article_found(item: dict[str, Any]) -> tuple[bool, bool, str | None]:
     return True, True, None
 
 
+_SUPPLIER_SHOP = {
+    "irseer": "IKV", "ikv": "IKV",
+    "winkler": "Winkler", "boesner": "Boesner",
+    "vbs": "VBS", "opitec": "Opitec", "buttinette": "Buttinette",
+}
+
+
+def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None]:
+    """Ermittelt den aktuellen Preis über die vendored Suchmaschine (exakte Artikelnummer).
+
+    Rückgabe: (preis, titel). preis=None wenn Artikel nicht (mehr) gefunden wird.
+    """
+    art = str(item.get("article_number") or "").strip()
+    shop = _SUPPLIER_SHOP.get(str(item.get("supplier") or "").strip().lower())
+    if not shop or not art:
+        return None, None
+    try:
+        from services.search_service import SearchService
+        products = SearchService().search_shop(art, shop)
+    except Exception:
+        return None, None
+    for p in products:
+        if (p.get("article_number") or "").strip() != art:
+            continue
+        pr = p.get("price")
+        try:
+            pr = float(pr) if pr is not None else None
+        except (TypeError, ValueError):
+            pr = None
+        if pr and pr > 0:
+            return pr, p.get("title")
+    return None, None
+
+
 class PriceCheckService:
     def run(self, limit: int = 100, all_items: bool = False, progress=None) -> dict[str, Any]:
         t = table("master_items")
@@ -142,41 +176,41 @@ class PriceCheckService:
             if supplier not in shop_cache:
                 shop_cache[supplier] = _shop_reachable(supplier)
             if not shop_cache[supplier]:
-                t.update({"check_status": "error", "last_checked": "now()"}) \
-                    .eq("id", it["id"]).execute()
+                t.update({"check_status": "error", "last_checked": "now()",
+                          "price_updated_at": "now()"}).eq("id", it["id"]).execute()
                 continue
-            # 2. Artikel prüfen (Retry)
-            found, error, html = _article_found(it)
-            if error:
-                t.update({"check_status": "error"}).eq("id", it["id"]).execute()
-                continue
-            if found:
-                update = {"check_status": "ok", "not_found_count": 0,
-                          "last_checked": "now()", "price_updated_at": "now()"}
-                # Packungsmenge aus Shop-HTML erkennen und korrigieren
-                if html:
-                    new_pack = _extract_pack_from_html(html, it.get("title") or "")
-                    if new_pack and new_pack != (it.get("pack_size") or ""):
-                        update["pack_size"] = new_pack
-                t.update(update).eq("id", it["id"]).execute()
+            # 2. Preis ermitteln (vendored Suchmaschine, exakte Artikelnummer)
+            price, title = _find_price(it)
+            if price is None:
+                # 3. nicht gefunden → Zähler, aber nur pro Tag einmal
+                new_count = int(it.get("not_found_count") or 0)
+                if it.get("last_check_day") != today:
+                    new_count += 1
+                t.update({
+                    "check_status": "not_found",
+                    "not_found_count": new_count,
+                    "last_checked": "now()",
+                    "last_check_day": today,
+                    "price_updated_at": "now()",
+                }).eq("id", it["id"]).execute()
                 checked += 1
+                # 4. LÖSCHUNG: >= 2 Fehlschläge an verschiedenen Tagen
+                if new_count >= 2:
+                    t.delete().eq("id", it["id"]).eq("user_id", SYS_USER).execute()
+                    deleted += 1
+                time.sleep(0.3)
                 continue
-            # 3. nicht gefunden → Zähler, aber nur pro Tag einmal
-            new_count = int(it.get("not_found_count") or 0)
-            if it.get("last_check_day") != today:
-                new_count += 1
-            t.update({
-                "check_status": "not_found",
-                "not_found_count": new_count,
-                "last_checked": "now()",
-                "last_check_day": today,
-                "price_updated_at": "now()",
-            }).eq("id", it["id"]).execute()
+            # 5. gefunden → Preis aktualisieren (Trigger setzt price_updated_at bei Änderung)
+            update = {"check_status": "ok", "not_found_count": 0,
+                      "last_checked": "now()", "price_updated_at": "now()"}
+            if price != it.get("price"):
+                update["price"] = price
+            if title:
+                new_pack = extract_pieces(title)
+                if new_pack and new_pack > 1 and f"{new_pack} Stück" != (it.get("pack_size") or ""):
+                    update["pack_size"] = f"{new_pack} Stück"
+            t.update(update).eq("id", it["id"]).execute()
             checked += 1
-            # 4. LÖSCHUNG: >= 2 Fehlschläge an verschiedenen Tagen
-            if new_count >= 2:
-                t.delete().eq("id", it["id"]).eq("user_id", SYS_USER).execute()
-                deleted += 1
             time.sleep(0.3)
 
         return {"success": True, "checked": checked, "deleted": deleted, "remaining": len(rows)}

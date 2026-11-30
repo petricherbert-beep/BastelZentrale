@@ -6,6 +6,7 @@ die die Variante per Artikelnummer (SKU) korrekt matchen.
 from __future__ import annotations
 
 import io
+import re
 import sys
 import threading
 import time
@@ -30,29 +31,41 @@ TIMEOUT = 10
 _running = False
 _lock = threading.Lock()
 
-# Scraper aus Preisaktualisierung laden
-_PREZ = Path("/home/oliver/Schreibtisch/Preisaktualisierung")
-if _PREZ.exists():
-    sys.path.insert(0, str(_PREZ))
+# Lieferant -> Shop-Name in der vendored Suchmaschine
+_SUPPLIER_SHOP = {
+    "irseer": "IKV", "ikv": "IKV",
+    "winkler": "Winkler", "boesner": "Boesner",
+    "vbs": "VBS", "opitec": "Opitec", "buttinette": "Buttinette",
+}
 
-_SCRAPERS: dict[str, Any] = {}
-try:
-    from winkler import winkler_produktdaten
-    from boesner import boesner_produktdaten
-    from irseer import irseer_produktdaten
-    from vbs import vbs_produktdaten
-    from buttinette import buttinette_produktdaten
-    from opitec import opitec_produktdaten
-    _SCRAPERS = {
-        "winkler": winkler_produktdaten,
-        "boesner": boesner_produktdaten,
-        "irseer": irseer_produktdaten,
-        "vbs": vbs_produktdaten,
-        "buttinette": buttinette_produktdaten,
-        "opitec": opitec_produktdaten,
-    }
-except Exception as _e:  # noqa: BLE001
-    print(f"[image_service] Scraper konnten nicht geladen werden: {_e}")
+
+def _resolve_image_url(item: dict[str, Any]) -> str | None:
+    """Ermittelt eine Bild-URL über die vendored Suchmaschine (Artikelnummer) oder og:image der Produktseite."""
+    art = str(item.get("article_number") or "").strip()
+    shop = _SUPPLIER_SHOP.get(str(item.get("supplier") or "").strip().lower())
+    if shop and art:
+        try:
+            from services.search_service import SearchService
+            products = SearchService().search_shop(art, shop)
+            for p in products:
+                if (p.get("article_number") or "").strip() == art and p.get("image_url"):
+                    return p["image_url"]
+        except Exception:
+            pass
+    url = item.get("product_url")
+    if url and "/search" not in url:
+        try:
+            r = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+            if r.status_code == 200:
+                m = re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)', r.text)
+                if m and "404" not in m.group(1):
+                    return m.group(1)
+                m = re.search(r'<img[^>]+src=["\']([^"\']+)', r.text)
+                if m and "404" not in m.group(1):
+                    return m.group(1)
+        except Exception:
+            pass
+    return None
 
 
 def _resize(data: bytes) -> bytes | None:
@@ -76,19 +89,17 @@ def _get_storage():
 
 
 def process_item(item: dict[str, Any]) -> bool:
-    art_nr = str(item.get("article_number") or "").strip()
-    supplier = str(item.get("supplier") or "").lower()
-    scraper = _SCRAPERS.get(supplier)
-    if not scraper or not art_nr:
+    img_url = _resolve_image_url(item)
+    if not img_url:
+        # Kein Bild auffindbar → Artikel vermutlich nicht mehr vorhanden
+        try:
+            t = table("master_items")
+            t.update({"check_status": "not_found", "last_checked": "now()",
+                      "price_updated_at": "now()"}).eq("id", item["id"]).execute()
+        except Exception:
+            pass
         return False
     try:
-        # Scraper liefert: (preis, name, status, bild_url, prod_url)
-        result = scraper(art_nr)
-        if not result or len(result) < 4:
-            return False
-        img_url = result[3]
-        if not img_url:
-            return False
         ir = requests.get(img_url, headers=HEADERS, timeout=TIMEOUT)
         if ir.status_code != 200:
             return False
