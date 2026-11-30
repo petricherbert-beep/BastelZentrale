@@ -533,7 +533,7 @@ async function loadMaster(reset=true){
     if(gen!==masterGen) return;  // veralteter Load -> verwerfen (verhindert Doppel-Anhängen)
     if(reset){masterItems=[];}
     masterItems=masterItems.concat(d.items||[]);
-    if(!reset) masterOffset+=50;
+    masterOffset=masterItems.length;  // Offset immer = bereits geladene Anzahl (verhindert Doppel-Laden)
     masterTotal=d.total;
     $("master-count").textContent=`(${masterTotal})`;
     $("master-status").textContent=`${masterItems.length} von ${masterTotal} geladen`;
