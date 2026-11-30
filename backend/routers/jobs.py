@@ -33,6 +33,7 @@ def enqueue_images(limit: int = Query(50, ge=1, le=200)) -> dict:
 
 @router.post("/images-all")
 def enqueue_images_all(max_batches: int = Query(30, ge=1, le=100)) -> dict:
+    worker.reset_img_progress()
     return worker.enqueue({"kind": "images_all", "max_batches": max_batches, "batch": 50})
 
 

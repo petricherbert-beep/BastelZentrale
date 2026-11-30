@@ -697,16 +697,26 @@ function attachImgZoom(img){
 $("master-img-btn").onclick=async()=>{
   const btn=$("master-img-btn");btn.disabled=true;btn.textContent="Lade alle Bilder …";
   $("master-status").textContent="Alle fehlenden Bilder werden im Hintergrund geladen (kann ~30 Min dauern) …";
+  let poll=null;
   try{
-    const d=await req("/api/jobs/images-all?max_batches=30",{method:"POST"});
-    $("master-status").textContent=`Bild-Download gestartet (${d.pending} Jobs). Restliche: siehe Status.`;
-    const poll=setInterval(async()=>{
-      const s=await req("/api/jobs/status");
-      $("master-status").textContent=`Bilder geladen: ${s.images} · Offen: ${s.pending}`;
-      if(s.pending===0){clearInterval(poll);await loadMaster(true);}
-    },15000);
-  }catch(e){$("master-status").textContent="Fehler: "+e.message;}
-  finally{btn.disabled=false;btn.textContent="Bilder laden (alle)";}
+    await req("/api/jobs/images-all?max_batches=30",{method:"POST"});
+    poll=setInterval(async()=>{
+      try{
+        const s=await req("/api/jobs/status");
+        if(s.img_total>0){
+          $("master-status").textContent=`Bilder: ${s.img_current} von ${s.img_total}`;
+          if(s.img_current>=s.img_total && s.pending===0){
+            clearInterval(poll);poll=null;
+            $("master-status").textContent=`Bilder geladen: ${s.images} · Offen: ${s.pending}`;
+            btn.disabled=false;btn.textContent="Bilder laden (alle)";
+            await loadMaster(true);
+          }
+        }else{
+          $("master-status").textContent=`Bild-Download läuft … (offen: ${s.pending})`;
+        }
+      }catch{}
+    },2000);
+  }catch(e){$("master-status").textContent="Fehler: "+e.message;btn.disabled=false;btn.textContent="Bilder laden (alle)";}
 };
 async function loadCheckStatus(){
   try{

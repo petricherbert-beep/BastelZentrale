@@ -30,7 +30,7 @@ _queue: queue.Queue[dict[str, Any]] = queue.Queue()
 _worker: threading.Thread | None = None
 _lock = threading.Lock()
 _stats = {"processed": 0, "images": 0, "price_checks": 0, "deleted": 0, "running": False,
-          "pc_current": 0, "pc_total": 0}
+          "pc_current": 0, "pc_total": 0, "img_current": 0, "img_total": 0}
 
 # --- Suche: eigener Thread + Prioritäts-Queue ---
 _search_queue: queue.PriorityQueue = queue.PriorityQueue()
@@ -186,7 +186,17 @@ def _worker_loop() -> None:
                     _stats["images"] += res.get("downloaded", 0)
             elif kind == "images_all":
                 from services.image_service import download_all
-                res = download_all(int(job.get("max_batches", 30)), int(job.get("batch", 50)))
+
+                def _imgprog(cur, tot):
+                    with _lock:
+                        _stats["img_current"] = cur
+                        _stats["img_total"] = tot
+
+                with _lock:
+                    _stats["img_current"] = 0
+                    _stats["img_total"] = 0
+                res = download_all(int(job.get("max_batches", 30)),
+                                   int(job.get("batch", 50)), progress=_imgprog)
                 with _lock:
                     _stats["images"] += res.get("downloaded", 0)
             elif kind == "price_check":
@@ -440,6 +450,12 @@ def reset_pc_progress() -> None:
     with _lock:
         _stats["pc_current"] = 0
         _stats["pc_total"] = 0
+
+
+def reset_img_progress() -> None:
+    with _lock:
+        _stats["img_current"] = 0
+        _stats["img_total"] = 0
 
 
 def status() -> dict[str, Any]:

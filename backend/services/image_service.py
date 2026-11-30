@@ -109,7 +109,7 @@ def process_item(item: dict[str, Any]) -> bool:
         return False
 
 
-def download_missing(limit: int = 50) -> dict[str, Any]:
+def download_missing(limit: int = 50, progress=None, base: int = 0, total: int = 0) -> dict[str, Any]:
     global _running
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -131,26 +131,37 @@ def download_missing(limit: int = 50) -> dict[str, Any]:
             or []
         )
         ok = 0
+        done = 0
         workers = min(5, len(rows)) if rows else 1
         with ThreadPoolExecutor(max_workers=workers) as ex:
             futures = {ex.submit(process_item, it): it for it in rows}
             for fut in as_completed(futures):
+                done += 1
                 try:
                     if fut.result():
                         ok += 1
                 except Exception:
                     pass
+                if progress:
+                    progress(base + done, total)
         return {"success": True, "processed": len(rows), "downloaded": ok}
     finally:
         with _lock:
             _running = False
 
 
-def download_all(max_batches: int = 30, batch: int = 50) -> dict[str, Any]:
+def download_all(max_batches: int = 30, batch: int = 50, progress=None) -> dict[str, Any]:
+    t0 = table("master_items")
+    total = 0
+    if t0 is not None:
+        total = (t0.select("id", count="exact").eq("user_id", SYS_USER)
+                 .is_("image_url", "null").execute().count or 0)
+    if progress:
+        progress(0, total)
     total_ok = 0
     total_proc = 0
     for i in range(max_batches):
-        res = download_missing(batch)
+        res = download_missing(batch, progress=progress, base=total_proc, total=total)
         if not res.get("success"):
             time.sleep(2)
             continue
@@ -163,4 +174,6 @@ def download_all(max_batches: int = 30, batch: int = 50) -> dict[str, Any]:
     if t is not None:
         rows = t.select("id").eq("user_id", SYS_USER).is_("image_url", "null").limit(1).execute().data or []
         remaining = len(rows)
+    if progress:
+        progress(total_proc, total)
     return {"success": True, "processed": total_proc, "downloaded": total_ok, "remaining": remaining}
