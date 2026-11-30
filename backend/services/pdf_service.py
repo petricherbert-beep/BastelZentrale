@@ -34,7 +34,7 @@ _H = ParagraphStyle("H", parent=_STYLES["Normal"], fontName="Helvetica-Bold",
 _N = ParagraphStyle("N", parent=_STYLES["Normal"], fontName="Helvetica",
                     fontSize=10, leading=12, textColor=colors.HexColor("#0D0D0D"))
 _NR = ParagraphStyle("NR", parent=_N, alignment=2)
-_HC = ParagraphStyle("HC", parent=_H, alignment=1, fontSize=9, leading=11)
+_HC = ParagraphStyle("HC", parent=_H, alignment=1, fontSize=8, leading=10)
 _HR = ParagraphStyle("HR", parent=_H, alignment=2)
 
 SUPPLIER_ORDER = ["Winkler", "Opitec", "Boesner", "VBS", "Irseer", "Buttinette"]
@@ -81,6 +81,7 @@ def _load_cart() -> list[dict[str, Any]]:
             "supplier": _sup_key(p.get("shop") or ""),
             "title": p.get("title") or "",
             "own_name": p.get("color") or p.get("own_name") or "",
+            "pack": p.get("quantity_text") or p.get("pack_size") or "",
             "article_number": p.get("article_number") or "",
             "quantity": qty,
             "unit_price": float(price) if price is not None else 0.0,
@@ -119,9 +120,14 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
              Paragraph("Anzahl", _HC), Paragraph("Preis/Stück", _HC),
              Paragraph("Gesamtpreis", _HC)]]
     for it in items:
+        desc = it["title"]
+        if it["own_name"]:
+            desc += f" - {it['own_name']}"
+        if it["pack"]:
+            desc += f" - {it['pack']}"
         data.append([
             it["article_number"],
-            Paragraph(it["title"][:70], _N),
+            Paragraph(desc[:110], _N),
             str(it["quantity"]),
             _eur(it["unit_price"]),
             _eur(it["line_total"]),
@@ -129,17 +135,19 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
     subtotal = round(sum(it["line_total"] for it in items), 2)
     data.append(["", "", "", "Gesamtsumme", _eur(subtotal)])
 
-    tbl = Table(data, colWidths=[30*mm, 54*mm, 16*mm, 32*mm, 32*mm], repeatRows=1)
+    tbl = Table(data, colWidths=[32*mm, 50*mm, 18*mm, 32*mm, 32*mm], repeatRows=1)
     tbl.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
         ("FONTSIZE", (0, 0), (-1, -1), 10),
         ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#BFBFBF")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
         ("LINEBELOW", (0, 0), (-1, 0), 0.8, colors.black),
-        ("ALIGN", (3, 0), (3, -1), "CENTER"),
-        ("ALIGN", (4, 0), (5, -1), "RIGHT"),
+        ("ALIGN", (2, 0), (2, -1), "CENTER"),
+        ("ALIGN", (3, 0), (4, -1), "RIGHT"),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTNAME", (3, -1), (4, -1), "Helvetica-Bold"),
     ]))
