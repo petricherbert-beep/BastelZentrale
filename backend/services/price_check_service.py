@@ -145,7 +145,8 @@ class PriceCheckService:
                 t.update({"check_status": "error"}).eq("id", it["id"]).execute()
                 continue
             if found:
-                update = {"check_status": "ok", "not_found_count": 0, "last_checked": "now()"}
+                update = {"check_status": "ok", "not_found_count": 0,
+                          "last_checked": "now()", "price_updated_at": "now()"}
                 # Packungsmenge aus Shop-HTML erkennen und korrigieren
                 if html:
                     new_pack = _extract_pack_from_html(html, it.get("title") or "")
@@ -163,6 +164,7 @@ class PriceCheckService:
                 "not_found_count": new_count,
                 "last_checked": "now()",
                 "last_check_day": today,
+                "price_updated_at": "now()",
             }).eq("id", it["id"]).execute()
             checked += 1
             # 4. LÖSCHUNG: >= 2 Fehlschläge an verschiedenen Tagen
