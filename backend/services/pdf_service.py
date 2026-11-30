@@ -34,7 +34,7 @@ _H = ParagraphStyle("H", parent=_STYLES["Normal"], fontName="Helvetica-Bold",
 _N = ParagraphStyle("N", parent=_STYLES["Normal"], fontName="Helvetica",
                     fontSize=10, leading=12, textColor=colors.HexColor("#0D0D0D"))
 _NR = ParagraphStyle("NR", parent=_N, alignment=2)
-_HC = ParagraphStyle("HC", parent=_H, alignment=1)
+_HC = ParagraphStyle("HC", parent=_H, alignment=1, fontSize=9, leading=11)
 _HR = ParagraphStyle("HR", parent=_H, alignment=2)
 
 SUPPLIER_ORDER = ["Winkler", "Opitec", "Boesner", "VBS", "Irseer", "Buttinette"]
@@ -129,7 +129,7 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
     subtotal = round(sum(it["line_total"] for it in items), 2)
     data.append(["", "", "", "Gesamtsumme", _eur(subtotal)])
 
-    tbl = Table(data, colWidths=[26*mm, 60*mm, 14*mm, 34*mm, 34*mm], repeatRows=1)
+    tbl = Table(data, colWidths=[30*mm, 54*mm, 16*mm, 32*mm, 32*mm], repeatRows=1)
     tbl.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
         ("FONTSIZE", (0, 0), (-1, -1), 10),
