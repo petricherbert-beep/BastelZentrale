@@ -590,6 +590,16 @@ function renderMaster(){
     const pu=fmtDate(it.price_updated_at);
     ctrl.append(node("span","cart-line-total",fmt(it.price)));
     if(pu)ctrl.append(node("span","price-updated","Stand "+pu));
+    const cst=it.check_status;
+    if(cst==="not_found"||cst==="error"){
+      const warn=node("span","","⚠️");
+      warn.style.cssText="color:#f59e0b;cursor:help;font-size:1.15rem;margin-left:8px";
+      const lc=fmtDate(it.last_checked);
+      warn.title=cst==="not_found"
+        ? "Artikel nicht gefunden"+(lc?" (zuletzt geprüft "+lc+")":"")+(it.not_found_count?" – "+it.not_found_count+" Fehlschlag/Fehlschläge":"")
+        : "Preis konnte nicht aktualisiert werden – Shop nicht erreichbar"+(lc?" (zuletzt geprüft "+lc+")":"");
+      ctrl.append(warn);
+    }
     main.append(ctrl);
     row.append(main);
     frag.append(row);
