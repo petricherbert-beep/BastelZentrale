@@ -29,7 +29,7 @@ SHOP_HOME = {
     "Boesner": "https://www.boesner.at/",
     "Buttinette": "https://www.buttinette.at/",
     "VBS": "https://www.vbs-hobby.at/",
-    "Winkler": "https://www.winklerschulbedarf.at/",
+    "Winkler": "https://www.winklerschulbedarf.com/at",
     "Opitec": "https://www.opitec.at/",
     "Irseer": "https://ikv-shop.de/",
     "IKV": "https://ikv-shop.de/",
