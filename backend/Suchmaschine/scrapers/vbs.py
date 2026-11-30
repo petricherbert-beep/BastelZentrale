@@ -820,10 +820,10 @@ def make_result(
         ),
 
         "image_url": (
-            product.get("_thumbnail_url")
-            or get_image_url(
+            get_image_url(
                 product
             )
+            or product.get("_thumbnail_url")
         ),
 
         "brand": product.get(
