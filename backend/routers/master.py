@@ -121,6 +121,32 @@ def list_items(
     return {"items": rows, "total": total, "limit": limit, "offset": offset}
 
 
+@router.get("/check-status")
+def check_status() -> dict:
+    """Zusammenfassung des Preis-Prüf-Status (ok/error/not_found/pending + letzter Prüfzeitpunkt)."""
+    t = table("master_items")
+    empty = {"total": 0, "ok": 0, "error": 0, "not_found": 0, "pending": 0, "last_checked": None}
+    if t is None:
+        return empty
+    from collections import Counter
+    from db import fetch_all
+
+    def _build(o, ps):
+        return (t.select("check_status,last_checked")
+                 .eq("user_id", SYS_USER).range(o, o + ps - 1).execute().data)
+
+    rows = fetch_all(_build, limit=None) or []
+    c = Counter((r.get("check_status") or "pending") for r in rows)
+    last = None
+    for r in rows:
+        lc = r.get("last_checked")
+        if lc and (last is None or lc > last):
+            last = lc
+    return {"total": len(rows), "ok": c.get("ok", 0), "error": c.get("error", 0),
+            "not_found": c.get("not_found", 0), "pending": c.get("pending", 0),
+            "last_checked": last}
+
+
 @router.patch("/{item_id}")
 def update_item(item_id: str, body: dict) -> dict:
     t = table("master_items")

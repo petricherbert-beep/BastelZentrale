@@ -169,7 +169,7 @@ button,input { font:inherit; }
 <main class="layout panel" id="tab-master" style="height:calc(100vh - 128px);padding-top:12px;padding-bottom:12px;overflow:hidden">
   <section class="results-pane master-pane" style="height:100%">
     <div class="results-head">
-      <div><h2>Gesamtliste <span id="master-count" class="status"></span></h2><p id="master-status" class="status">Lade …</p></div>
+      <div><h2>Gesamtliste <span id="master-count" class="status"></span></h2><p id="master-status" class="status">Lade …</p><p id="master-check-status" class="status" style="margin-top:2px"></p></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button id="master-img-btn" class="ghost" type="button">Bilder laden (alle)</button>
         <button id="master-check-btn" class="ghost" type="button">Preis-Prüfung</button>
@@ -431,7 +431,7 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   if(currentQuery){req("/api/jobs/search-mode",{method:"POST",body:{query:currentQuery,mode:btn.dataset.tab==="search"?"active":"background"}}).catch(()=>{});}
   if(btn.dataset.tab==="inventory")loadInvAreas();
   if(btn.dataset.tab==="search")loadMasterCats();
-  if(btn.dataset.tab==="master"){loadMasterCats();if(!masterItems.length)loadMaster(true);}
+  if(btn.dataset.tab==="master"){loadMasterCats();loadCheckStatus();if(!masterItems.length)loadMaster(true);}
   if(btn.dataset.tab==="settings")loadSettings();
   if(btn.dataset.tab==="orders")loadOrders();
 });
@@ -708,13 +708,26 @@ $("master-img-btn").onclick=async()=>{
   }catch(e){$("master-status").textContent="Fehler: "+e.message;}
   finally{btn.disabled=false;btn.textContent="Bilder laden (alle)";}
 };
+async function loadCheckStatus(){
+  try{
+    const s=await req("/api/master-items/check-status");
+    const el=$("master-check-status");if(!el)return;
+    const lc=fmtDate(s.last_checked);
+    const parts=[`${s.ok} ok`];
+    if(s.error)parts.push(`${s.error} Fehler`);
+    if(s.not_found)parts.push(`${s.not_found} nicht gefunden`);
+    if(s.pending)parts.push(`${s.pending} offen`);
+    el.textContent=`Prüf-Status: ${parts.join(" · ")}${lc?" · zuletzt "+lc:""}`;
+    el.style.color=s.error?"#f59e0b":"var(--muted)";
+  }catch{}
+}
 $("master-check-btn").onclick=async()=>{
   const btn=$("master-check-btn");btn.disabled=true;btn.textContent="Prüfung läuft …";
   $("master-status").textContent="Preis-Prüfung im Hintergrund (Shop-Erreichbarkeit + Retry, Löschung erst nach 2 Tagen) …";
   try{
     const d=await req("/api/jobs/price-check?limit=100",{method:"POST"});
     $("master-status").textContent=`Preis-Prüfung eingereiht (${d.pending} Jobs offen). Ergebnisse in ~1-2 Min.`;
-    setTimeout(async()=>{const s=await req("/api/jobs/status");$("master-status").textContent=`Geprüft: ${s.price_checks} · Gelöscht: ${s.deleted} · Offen: ${s.pending}`;await loadMaster(true);},60000);
+    setTimeout(async()=>{const s=await req("/api/jobs/status");$("master-status").textContent=`Geprüft: ${s.price_checks} · Gelöscht: ${s.deleted} · Offen: ${s.pending}`;await loadMaster(true);loadCheckStatus();},60000);
   }catch(e){$("master-status").textContent="Fehler: "+e.message;}
   finally{btn.disabled=false;btn.textContent="Preis-Prüfung";}
 };
