@@ -115,7 +115,9 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
     story = [_title_bar(_supplier_title(sup)), Spacer(1, 6*mm)]
 
     # Header + Zellen als Plain-Strings (kein Umbruch); Bezeichnung/own_name als Paragraph
-    data = [["Artikelnummer", "Bezeichnung", "Eigene Bezeichnung", "Anzahl", "Preis/Stück", "Gesamtpreis"]]
+    data = [[Paragraph("Artikelnummer", _HC), Paragraph("Bezeichnung", _HC),
+             Paragraph("Eigene Bezeichnung", _HC), Paragraph("Anzahl", _HC),
+             Paragraph("Preis/Stück", _HC), Paragraph("Gesamtpreis", _HC)]]
     for it in items:
         data.append([
             it["article_number"],
@@ -128,7 +130,7 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
     subtotal = round(sum(it["line_total"] for it in items), 2)
     data.append(["", "", "", "", "Gesamtsumme", _eur(subtotal)])
 
-    tbl = Table(data, colWidths=[22*mm, 44*mm, 42*mm, 12*mm, 30*mm, 30*mm], repeatRows=1)
+    tbl = Table(data, colWidths=[21*mm, 39*mm, 35*mm, 13*mm, 27*mm, 27*mm], repeatRows=1)
     tbl.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
         ("FONTSIZE", (0, 0), (-1, -1), 10),

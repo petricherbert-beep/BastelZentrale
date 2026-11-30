@@ -616,7 +616,7 @@ async function masterQty(it,newQty,span){
     }else if(existing){
       await req(`/api/cart/items/${encodeURIComponent(existing.key)}`,{method:"PATCH",body:{quantity:newQty}});
     }else{
-      await req("/api/cart/items",{method:"POST",body:{product:{shop:it.supplier||"",title:it.title||it.own_name||"",article_number:it.article_number||"",price:it.price,image_url:it.image_url||"",product_url:it.product_url||"",category:it.category||"",quantity_text:it.pack_size||""},quantity:newQty}});
+      await req("/api/cart/items",{method:"POST",body:{product:{shop:it.supplier||"",title:it.title||it.own_name||"",own_name:it.own_name||"",article_number:it.article_number||"",price:it.price,image_url:it.image_url||"",product_url:it.product_url||"",category:it.category||"",quantity_text:it.pack_size||""},quantity:newQty}});
     }
     state.cart=await req("/api/cart");renderCart();
     if(span)span.textContent=String(newQty);  // nur den Wert aktualisieren, kein Re-Render
