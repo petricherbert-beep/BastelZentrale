@@ -414,8 +414,9 @@ $("optimize-overlay").onclick=(e)=>{if(e.target===$("optimize-overlay")){$("opti
 exportCartLink.onclick=e=>{if(!(state.cart.items||[]).length)e.preventDefault();};
 
 document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
-  // Inventur ohne Abschluss (nicht im Warenkorb) verlassen -> warnen
-  if(btn.dataset.tab!=="inventory" && invSession && !invCompleted){
+  // Inventur ohne Abschluss (nicht im Warenkorb) verlassen -> nur 1x warnen
+  if(btn.dataset.tab!=="inventory" && invSession && !invCompleted && !invWarned){
+    invWarned=true;
     if(!confirm("Die Inventur wurde noch nicht in den Warenkorb gelegt. Trotzdem verlassen?"))return;
   }
   document.querySelectorAll(".tab").forEach(b=>b.classList.remove("active"));
@@ -438,7 +439,7 @@ loadConfig();
 refreshCart();
 
 /* ---------- Inventur ---------- */
-let invSession=null, invCompleted=false;
+let invSession=null, invCompleted=false, invWarned=false;
 async function loadInvAreas(){
   try{
     const d=await req("/api/inventory/areas");
@@ -464,7 +465,7 @@ async function startInv(area){
   $("inv-status").textContent=`Starte Inventur ${area} …`;
   try{
     const d=await req("/api/inventory/sessions",{method:"POST",body:{area}});
-    invSession=d.session.id;invCompleted=false;
+    invSession=d.session.id;invCompleted=false;invWarned=false;
     $("inv-status").textContent=`${d.count} Artikel geladen (Soll/Ist).`;
     $("inv-actions").style.display="";
     await renderInvItems();
@@ -511,7 +512,7 @@ $("inv-to-cart").onclick=async()=>{
   $("inv-status").textContent="Fehlmengen → Warenkorb …";
   try{
     const d=await req(`/api/inventory/sessions/${invSession}/to-cart`,{method:"POST"});
-    invCompleted=true;
+    invCompleted=true;invWarned=false;
     $("inv-status").textContent=`${d.added} Artikel in Warenkorb (${d.total} €), ${d.skipped} übersprungen.`;
     await refreshCart();
     await loadInvAreas();
