@@ -247,7 +247,7 @@ class PriceCheckService:
         from db import fetch_all
 
         def _build(o, ps):
-            q = (t.select("id,supplier,product_url,check_status,not_found_count,last_check_day,title,pack_size")
+            q = (t.select("id,supplier,product_url,article_number,check_status,not_found_count,last_check_day,title,pack_size")
                  .eq("user_id", SYS_USER))
             if not all_items:
                 q = q.neq("check_status", "ok")
