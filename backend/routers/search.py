@@ -144,12 +144,21 @@ def search_online(query: str) -> dict:
     master_arts = {(p.get("article_number") or "").strip().lower() for p in master_products if p.get("article_number")}
     shop_products = [p for p in result.get("products", [])
                      if (p.get("article_number") or "").strip().lower() not in master_arts]
-    # Relevanzfilter: nur Shop-Artikel, deren Titel einen Suchbegriff (Wort-Boundary) enthält
+    # Relevanzfilter: Shop-Artikel behalten, wenn ein Suchbegriff im Titel (Wort-Boundary)
+    # ODER die Artikelnummer dem Suchbegriff entspricht (Artikelnummer-Abfragen wie 502234)
     words = [w for w in _norm(query).split() if len(w) >= 3]
     if words:
         word_res = [re.compile(r"\b" + re.escape(w) + r"\b") for w in words]
-        shop_products = [p for p in shop_products
-                         if any(wr.search(_norm(p.get("title") or "")) for wr in word_res)]
+        qn = _norm(query)
+        art_re = re.compile(r"\b" + re.escape(qn) + r"\b") if qn else None
+
+        def _relevant(p):
+            if any(wr.search(_norm(p.get("title") or "")) for wr in word_res):
+                return True
+            art = (p.get("article_number") or "").strip().lower()
+            return bool(art_re and art_re.search(art))
+
+        shop_products = [p for p in shop_products if _relevant(p)]
     for p in shop_products:
         p["in_master"] = False
     combined = master_products + shop_products
