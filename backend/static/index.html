@@ -438,6 +438,18 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
 loadConfig();
 refreshCart();
 
+/* Master-Tab: Prüf-Status & Fortschritt periodisch aktualisieren (läuft mit, auch ohne Button-Klick) */
+setInterval(async()=>{
+  const mt=$("tab-master");if(!mt||!mt.classList.contains("active"))return;
+  try{
+    const s=await req("/api/jobs/status");
+    if(s.pc_total>0 && s.pc_current<s.pc_total){
+      $("master-status").textContent=`Preis-Prüfung: ${s.pc_current} von ${s.pc_total}`;
+    }
+  }catch{}
+  loadCheckStatus();
+},3000);
+
 /* ---------- Inventur ---------- */
 let invSession=null, invCompleted=false, invWarned=false;
 async function loadInvAreas(){
@@ -750,6 +762,7 @@ $("master-check-btn").onclick=async()=>{
         const s=await req("/api/jobs/status");
         if(s.pc_total>0){
           $("master-status").textContent=`Preis-Prüfung: ${s.pc_current} von ${s.pc_total}`;
+          loadCheckStatus();
           if(s.pc_current>=s.pc_total){
             clearInterval(poll);poll=null;
             $("master-status").textContent=`Geprüft: ${s.price_checks} · Gelöscht: ${s.deleted} · Offen: ${s.pending}`;
