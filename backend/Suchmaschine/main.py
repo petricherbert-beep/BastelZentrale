@@ -1847,6 +1847,7 @@ def rank_products(
 ) -> list[Product]:
     words = query_words(query)
     normalized_query = normalize_text(query)
+    is_article_query = bool(re.fullmatch(r"\d{3,}", (query or "").strip()))
     requested_dimensions = extract_dimensions(query)
     prepared_text: dict[int, tuple[str, str, str]] = {}
 
@@ -1872,6 +1873,14 @@ def rank_products(
 
         product.score = score
 
+        if is_article_query:
+            art = (getattr(product, "article_number", "") or "").strip()
+            q = (query or "").strip()
+            if art == q:
+                product.score = 1000
+            elif q and q in art:
+                product.score = 500
+
         product.score_details = details
 
     products.sort(
@@ -1892,7 +1901,7 @@ def rank_products(
 
         normalized_title, _, normalized_extra = prepared_text[id(product)]
         product_text = f"{normalized_title} {normalized_extra}"
-        if words and not all(
+        if words and not is_article_query and not all(
             word in product_text
             for word in words
         ):
@@ -1913,14 +1922,18 @@ def rank_products(
         if (
             len(words) == 1
             and words[0] not in normalized_title
+            and not is_article_query
         ):
             continue
 
-        if not matches_acrylic_quantity_query(
-            product,
-            query,
-            normalized_query=normalized_query,
-            normalized_title=normalized_title,
+        if (
+            not is_article_query
+            and matches_acrylic_quantity_query(
+                product,
+                query,
+                normalized_query=normalized_query,
+                normalized_title=normalized_title,
+            )
         ):
             continue
 
