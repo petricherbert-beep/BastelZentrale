@@ -194,13 +194,28 @@ def _price_from_url(url: str) -> float | None:
         return None
 
 
+def _call_with_timeout(fn, timeout: float):
+    """Führt fn in einem Daemon-Thread aus; bricht nach timeout ab (verhindert Hänger)."""
+    import threading
+    box: dict[str, Any] = {"v": None}
+    def _target():
+        try:
+            box["v"] = fn()
+        except Exception:  # noqa: BLE001
+            box["v"] = None
+    th = threading.Thread(target=_target, daemon=True)
+    th.start()
+    th.join(timeout)
+    return box["v"]
+
+
 def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None]:
     """Ermittelt den aktuellen Preis.
 
     Zuerst der direkte Shop-Lookup (Artikelnummer -> Preis, z. B. Boesner
     directorder, Winkler ItemPrices, Irseer /p/ Links). Nur wenn der Shop
     nicht unterstützt wird oder dort nichts gefunden wurde, Fallback auf
-    Produktseite (og:price/JSON-LD) bzw. Suchmaschine.
+    Produktseite (og:price/JSON-LD) bzw. Suchmaschine (mit Timeout).
     """
     art = str(item.get("article_number") or "").strip()
     url = item.get("product_url") or ""
@@ -221,9 +236,10 @@ def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None]:
     shop = _SUPPLIER_SHOP.get(str(item.get("supplier") or "").strip().lower())
     if not shop or not art:
         return None, None
+    # 3. Suchmaschine-Fallback (mit hartem Timeout, da Playwright/Scraper hängen können)
     try:
         from services.search_service import SearchService
-        products = SearchService().search_shop(art, shop)
+        products = _call_with_timeout(lambda: SearchService().search_shop(art, shop), 25) or []
     except Exception:
         return None, None
     for p in products:
