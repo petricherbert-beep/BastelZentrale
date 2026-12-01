@@ -119,12 +119,89 @@ _SUPPLIER_SHOP = {
 }
 
 
-def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None]:
-    """Ermittelt den aktuellen Preis über die vendored Suchmaschine (exakte Artikelnummer).
+def _to_float(v: str) -> float | None:
+    try:
+        s = str(v).strip().rstrip(".,;")
+        s = re.sub(r"[^\d.,-]", "", s)
+        if not s:
+            return None
+        if "," in s and "." in s:
+            if s.rfind(",") > s.rfind("."):
+                s = s.replace(".", "").replace(",", ".")
+            else:
+                s = s.replace(",", "")
+        else:
+            s = s.replace(",", ".")
+        f = float(s)
+        return f if f > 0 else None
+    except (TypeError, ValueError):
+        return None
 
-    Rückgabe: (preis, titel). preis=None wenn Artikel nicht (mehr) gefunden wird.
-    """
+
+def _find_price_json(obj: Any) -> float | None:
+    if isinstance(obj, dict):
+        p = obj.get("price")
+        if isinstance(p, (str, int, float)):
+            v = _to_float(str(p))
+            if v:
+                return v
+        for v in obj.values():
+            r = _find_price_json(v)
+            if r:
+                return r
+    elif isinstance(obj, list):
+        for v in obj:
+            r = _find_price_json(v)
+            if r:
+                return r
+    return None
+
+
+def _price_from_url(url: str) -> float | None:
+    """Liest den Preis direkt von der Produktseite (og:price, itemprop, JSON-LD)."""
+    try:
+        r = requests.get(url, headers=HEADERS, timeout=15, allow_redirects=True)
+        if r.status_code != 200:
+            return None
+        html = r.text
+        m = re.search(r'og:price:amount[^>]+content=["\']([\d.,]+)', html)
+        if m:
+            v = _to_float(m.group(1))
+            if v:
+                return v
+        m = re.search(r'itemprop=["\']price["\'][^>]*content=["\']([\d.,]+)', html)
+        if m:
+            v = _to_float(m.group(1))
+            if v:
+                return v
+        import json
+        for block in re.findall(
+            r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', html, re.S | re.I
+        ):
+            try:
+                data = json.loads(block.strip())
+            except Exception:
+                continue
+            v = _find_price_json(data)
+            if v:
+                return v
+        for m in re.finditer(r'"price"\s*:\s*"?([\d.,]+)', html):
+            v = _to_float(m.group(1))
+            if v:
+                return v
+        return None
+    except Exception:
+        return None
+
+
+def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None]:
+    """Ermittelt den aktuellen Preis: zuerst direkt von der Produktseite, sonst per Suche."""
     art = str(item.get("article_number") or "").strip()
+    url = item.get("product_url") or ""
+    if url and "/search" not in url:
+        p = _price_from_url(url)
+        if p:
+            return p, item.get("title")
     shop = _SUPPLIER_SHOP.get(str(item.get("supplier") or "").strip().lower())
     if not shop or not art:
         return None, None
