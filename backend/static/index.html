@@ -595,7 +595,7 @@ function renderMaster(){
     const nfc=it.not_found_count||0;
     let icon=null, icolor=null, itxt=null;
     if(cst==="ok"){
-      icon="✅"; itxt="Artikel gefunden, Preis ermittelt"+(lc?" (zuletzt geprüft "+lc+")":"");
+      icon="✓"; icolor="#16a34a"; itxt="Artikel gefunden, Preis ermittelt"+(lc?" (zuletzt geprüft "+lc+")":"");
     }else if(cst==="not_found"){
       if(nfc>=2){ icon="🔺"; icolor="#dc2626"; itxt="Artikel zum 2. Mal nicht gefunden – wird nach dem 3. Mal gelöscht"+(lc?" (zuletzt geprüft "+lc+")":""); }
       else{ icon="⚠️"; icolor="#f59e0b"; itxt="Artikel nicht gefunden (1. Mal)"+(lc?" (zuletzt geprüft "+lc+")":""); }

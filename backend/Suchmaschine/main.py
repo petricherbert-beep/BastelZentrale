@@ -1847,7 +1847,9 @@ def rank_products(
 ) -> list[Product]:
     words = query_words(query)
     normalized_query = normalize_text(query)
-    is_article_query = bool(re.fullmatch(r"\d{3,}", (query or "").strip()))
+    is_article_query = bool(
+        re.fullmatch(r"(?=[A-Za-z0-9\-]*\d)[A-Za-z0-9\-]{3,}", (query or "").strip())
+    )
     requested_dimensions = extract_dimensions(query)
     prepared_text: dict[int, tuple[str, str, str]] = {}
 
