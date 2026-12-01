@@ -66,10 +66,11 @@ class SearchService:
         return [d for p in products if (d := _product_to_dict(p)) and _has_price(d)]
 
     def search_shop(self, query: str, shop_name: str) -> list[dict[str, Any]]:
-        """Sucht nur in einem einzelnen Shop."""
+        """Sucht nur in einem einzelnen Shop (Groß-/Kleinschreibung egal)."""
         mod = _load_module()
+        wanted = str(shop_name or "").strip().lower()
         for name, func in mod.SHOP_SEARCHES:
-            if name == shop_name:
+            if str(name).strip().lower() == wanted:
                 products = func(query)
                 return [d for p in products if (d := _product_to_dict(p)) and _has_price(d)]
         return []

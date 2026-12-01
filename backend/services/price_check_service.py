@@ -195,13 +195,29 @@ def _price_from_url(url: str) -> float | None:
 
 
 def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None]:
-    """Ermittelt den aktuellen Preis: zuerst direkt von der Produktseite, sonst per Suche."""
+    """Ermittelt den aktuellen Preis.
+
+    Zuerst der direkte Shop-Lookup (Artikelnummer -> Preis, z. B. Boesner
+    directorder, Winkler ItemPrices, Irseer /p/ Links). Nur wenn der Shop
+    nicht unterstützt wird oder dort nichts gefunden wurde, Fallback auf
+    Produktseite (og:price/JSON-LD) bzw. Suchmaschine.
+    """
     art = str(item.get("article_number") or "").strip()
     url = item.get("product_url") or ""
+    title = item.get("title")
+    # 1. Direkter Shop-Lookup (robuster, findet auch per AJAX geladene Preise)
+    try:
+        from services import shop_price
+        hit = shop_price.lookup(item.get("supplier") or "", art, title or "")
+    except Exception:
+        hit = None
+    if hit and hit.get("price"):
+        return hit["price"], hit.get("title") or title
+    # 2. Preis direkt von der Produktseite
     if url and "/search" not in url:
         p = _price_from_url(url)
         if p:
-            return p, item.get("title")
+            return p, title
     shop = _SUPPLIER_SHOP.get(str(item.get("supplier") or "").strip().lower())
     if not shop or not art:
         return None, None
