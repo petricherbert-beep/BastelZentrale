@@ -257,7 +257,10 @@ function productCard(p,i){
   const meta=node("div","product-meta");if(p.quantity_text)meta.append(node("span","",p.quantity_text));body.append(meta);
   const foot=node("div","product-foot");foot.append(node("strong","price",fmt(p.price)));
   const pu=fmtDate(p.price_updated_at);if(pu)foot.append(node("span","price-updated","Stand "+pu));
-  const add=node("button","add","+ Warenkorb");add.type="button";add.onclick=()=>addToCart(i,add);foot.append(add);
+  const qty=node("input");qty.type="number";qty.min="1";qty.max="999";qty.value="1";qty.title="Anzahl";qty.style.cssText="width:52px;height:28px;text-align:center;border:1px solid var(--line);border-radius:6px;padding:0 4px;font:inherit";
+  foot.append(qty);
+  const inCart=(state.cart.items||[]).some(it=>{const cp=it.product||{};return (cp.article_number&&p.article_number&&String(cp.article_number).toLowerCase()===String(p.article_number).toLowerCase())||(cp.product_url&&p.product_url&&cp.product_url===p.product_url);});
+  const add=node("button","add",inCart?"✓ im Warenkorb":"+ Warenkorb");add.type="button";add.onclick=()=>addToCart(i,add,qty);foot.append(add);
   if(p.source!=="master"){
     const toMaster=node("button","add","+ Liste");toMaster.type="button";toMaster.style.background="#0891b2";
     toMaster.onclick=()=>addToMaster(p,toMaster);foot.append(toMaster);
@@ -316,7 +319,7 @@ function renderCart(){
 async function loadConfig(){try{const c=await req("/api/settings/config");state.budget=parseFloat(c.budget_netto)||1999.0;const b=$("cart-budget");if(b)b.textContent=fmt(state.budget);}catch{}}
 exportCartLink.addEventListener("click",(e)=>{if(exportCartLink.classList.contains("is-disabled"))e.preventDefault();});
 async function refreshCart(){try{state.cart=await req("/api/cart");renderCart();}catch(e){setStatus("Warenkorb: "+e.message,true);}}
-async function addToCart(i,btn){const p=state.products[i];if(!p)return;const o=btn.textContent;btn.disabled=true;btn.textContent="…";try{await req("/api/cart/items",{method:"POST",body:{product:p,quantity:1}});await refreshCart();btn.textContent="✓";setTimeout(()=>{btn.disabled=false;btn.textContent=o;},900);}catch(e){btn.disabled=false;btn.textContent=o;setStatus(e.message,true);}}
+async function addToCart(i,btn,qtyInp){const p=state.products[i];if(!p)return;const q=Math.max(1,Math.min(999,parseInt(qtyInp&&qtyInp.value,10)||1));btn.disabled=true;btn.textContent="…";try{await req("/api/cart/items",{method:"POST",body:{product:p,quantity:q}});await refreshCart();renderResults(state.products,state.lastQuery);setStatus(`${q}× im Warenkorb`);}catch(e){btn.disabled=false;btn.textContent="+ Warenkorb";setStatus(e.message,true);}}
 async function addToMaster(p,btn){
   const o=btn.textContent;btn.disabled=true;btn.textContent="…";
   try{
