@@ -591,14 +591,22 @@ function renderMaster(){
     ctrl.append(node("span","cart-line-total",fmt(it.price)));
     if(pu)ctrl.append(node("span","price-updated","Stand "+pu));
     const cst=it.check_status;
-    if(cst==="not_found"||cst==="error"){
-      const warn=node("span","","⚠️");
-      warn.style.cssText="color:#f59e0b;cursor:help;font-size:1.15rem;margin-left:8px";
-      const lc=fmtDate(it.last_checked);
-      warn.title=cst==="not_found"
-        ? "Artikel nicht gefunden"+(lc?" (zuletzt geprüft "+lc+")":"")+(it.not_found_count?" – "+it.not_found_count+" Fehlschlag/Fehlschläge":"")
-        : "Preis konnte nicht aktualisiert werden – Shop nicht erreichbar"+(lc?" (zuletzt geprüft "+lc+")":"");
-      ctrl.append(warn);
+    const lc=fmtDate(it.last_checked);
+    const nfc=it.not_found_count||0;
+    let icon=null, icolor=null, itxt=null;
+    if(cst==="ok"){
+      icon="✅"; itxt="Artikel gefunden, Preis ermittelt"+(lc?" (zuletzt geprüft "+lc+")":"");
+    }else if(cst==="not_found"){
+      if(nfc>=2){ icon="🔺"; icolor="#dc2626"; itxt="Artikel zum 2. Mal nicht gefunden – wird nach dem 3. Mal gelöscht"+(lc?" (zuletzt geprüft "+lc+")":""); }
+      else{ icon="⚠️"; icolor="#f59e0b"; itxt="Artikel nicht gefunden (1. Mal)"+(lc?" (zuletzt geprüft "+lc+")":""); }
+    }else if(cst==="error"){
+      icon="⚠️"; icolor="#f59e0b"; itxt="Preis konnte nicht aktualisiert werden – Shop nicht erreichbar"+(lc?" (zuletzt geprüft "+lc+")":"");
+    }
+    if(icon){
+      const sp=node("span","",icon);
+      sp.style.cssText="cursor:help;font-size:1.15rem;margin-left:8px"+(icolor?";color:"+icolor:"");
+      sp.title=itxt;
+      ctrl.append(sp);
     }
     main.append(ctrl);
     row.append(main);

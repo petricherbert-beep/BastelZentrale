@@ -271,8 +271,8 @@ class PriceCheckService:
                     "price_updated_at": "now()",
                 }).eq("id", it["id"]).execute()
                 checked += 1
-                # 4. LÖSCHUNG: >= 2 Fehlschläge an verschiedenen Tagen
-                if new_count >= 2:
+                # 4. LÖSCHUNG: nach dem 3. Mal nicht gefunden (>= 3 an verschiedenen Tagen)
+                if new_count >= 3:
                     t.delete().eq("id", it["id"]).eq("user_id", SYS_USER).execute()
                     deleted += 1
                 time.sleep(0.3)
