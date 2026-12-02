@@ -228,6 +228,7 @@ button,input { font:inherit; }
       <div id="settings-config"></div>
       <div id="settings-cleanup"></div>
       <div id="settings-log"></div>
+      <div id="settings-pin"></div>
     </div>
   </section>
 </main>
@@ -440,7 +441,7 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   if(btn.dataset.tab==="inventory")loadInvAreas();
   if(btn.dataset.tab==="search")loadMasterCats();
   if(btn.dataset.tab==="master"){loadMasterCats();loadCheckStatus();if(!masterItems.length)loadMaster(true);}
-  if(btn.dataset.tab==="settings")loadSettings();
+  if(btn.dataset.tab==="settings")openSettings();
   if(btn.dataset.tab==="orders")loadOrders();
 });
 loadConfig();
@@ -785,6 +786,30 @@ $("master-check-btn").onclick=async()=>{
   }catch(e){$("master-status").textContent="Fehler: "+e.message;btn.disabled=false;btn.textContent="Preis-Prüfung";}
 };
 $("master-xlsx-btn").onclick=()=>{ window.location.href="/api/master-items/export.xlsx"; };
+async function openSettings(){
+  if(sessionStorage.getItem("settings_unlocked")==="1"){loadSettings();return;}
+  const st=await req("/api/settings/pin/status").catch(()=>({set:false}));
+  if(!st.set){
+    const p1=prompt("Neue PIN für die Einstellungen festlegen (min. 4 Zeichen):");
+    if(p1===null)return;
+    const p2=prompt("PIN wiederholen:");
+    if(p2===null)return;
+    if(p1.trim().length<4){alert("PIN zu kurz (min. 4 Zeichen).");return;}
+    if(p1.trim()!==p2.trim()){alert("Die PINs stimmen nicht überein.");return;}
+    try{const r=await req("/api/settings/pin",{method:"POST",body:{pin:p1.trim()}});if(!r.success){alert("Fehler: "+(r.error||"unbekannt"));return;}}
+    catch(e){alert("Fehler: "+e.message);return;}
+    sessionStorage.setItem("settings_unlocked","1");
+    loadSettings();return;
+  }
+  for(let i=0;i<3;i++){
+    const p=prompt("PIN für die Einstellungen:");
+    if(p===null)return;
+    try{const r=await req("/api/settings/pin/verify",{method:"POST",body:{pin:p}});if(r.ok){sessionStorage.setItem("settings_unlocked","1");loadSettings();return;}}
+    catch(e){alert("Fehler: "+e.message);return;}
+    if(i<2)alert("PIN falsch.");
+  }
+  alert("Zu viele Fehlversuche.");
+}
 async function loadSettings(){
   try{
     const cfg=await req("/api/settings/config");
@@ -1160,6 +1185,34 @@ async function loadSettings(){
     fStatus.onchange=loadLog;
     fSupplier.onchange=loadLog;
     await loadLog();
+
+    // ── PIN-Schutz ──
+    const pbox=$("settings-pin");pbox.replaceChildren();
+    const pcard=node("div","");pcard.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px";
+    pcard.append(node("h3","","PIN-Schutz"));
+    const pnote=node("div","status","Die Einstellungen sind mit einer PIN geschützt (gilt pro Sitzung).");pnote.style.cssText="margin-top:6px;font-size:.78rem";
+    pcard.append(pnote);
+    const prow=node("div","");prow.style.cssText="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px";
+    const pChange=node("button","","PIN ändern");pChange.type="button";pChange.style.cssText="height:36px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
+    const pRemove=node("button","","PIN entfernen");pRemove.type="button";pRemove.style.cssText="height:36px;padding:0 16px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-weight:700;font-size:.8rem";
+    prow.append(pChange,pRemove);pcard.append(prow);
+    pChange.onclick=async()=>{
+      const st=await req("/api/settings/pin/status").catch(()=>({set:false}));
+      const cur=st.set?prompt("Aktueller PIN:"):null;
+      if(cur===null)return;
+      const p1=prompt("Neue PIN (min. 4 Zeichen):");if(p1===null)return;
+      const p2=prompt("Neue PIN wiederholen:");if(p2===null)return;
+      if(p1.trim().length<4){alert("PIN zu kurz (min. 4 Zeichen).");return;}
+      if(p1.trim()!==p2.trim()){alert("Die PINs stimmen nicht überein.");return;}
+      try{const r=await req("/api/settings/pin",{method:"POST",body:{pin:p1.trim(),current:cur}});$("settings-status").textContent=r.success?"PIN geändert.":"Fehler: "+(r.error||"unbekannt");}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+    };
+    pRemove.onclick=async()=>{
+      const cur=prompt("Aktueller PIN zum Entfernen:");if(cur===null)return;
+      try{const r=await req("/api/settings/pin",{method:"DELETE",body:{current:cur}});$("settings-status").textContent=r.success?"PIN entfernt.":"Fehler: "+(r.error||"unbekannt");}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+    };
+    pbox.append(pcard);
 
     clbox.append(clcard);
   }catch(e){$("settings-status").textContent="Fehler: "+e.message;}

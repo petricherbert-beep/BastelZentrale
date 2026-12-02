@@ -4,6 +4,8 @@ from __future__ import annotations
 import io
 import json
 import sys
+import hashlib
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +89,70 @@ def _set_app_setting(key: str, value: Any) -> bool:
         return True
     except Exception:  # noqa: BLE001
         return False
+
+
+def _pin_record() -> dict[str, Any] | None:
+    v = _get_app_setting("settings_pin", None)
+    return v if isinstance(v, dict) and v.get("hash") else None
+
+
+def _hash_pin(pin: str, salt: str) -> str:
+    return hashlib.sha256((salt + pin).encode("utf-8")).hexdigest()
+
+
+def _pin_ok(pin: str, rec: dict[str, Any]) -> bool:
+    try:
+        return secrets.compare_digest(_hash_pin(pin or "", str(rec.get("salt") or "")), str(rec.get("hash")))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+class PinBody(BaseModel):
+    pin: str = ""
+    current: str | None = None
+
+
+@router.get("/pin/status")
+def pin_status() -> dict[str, Any]:
+    return {"set": _pin_record() is not None}
+
+
+@router.post("/pin/verify")
+def pin_verify(body: PinBody) -> dict[str, Any]:
+    rec = _pin_record()
+    if rec is None:
+        return {"ok": True, "set": False}
+    return {"ok": _pin_ok(body.pin, rec), "set": True}
+
+
+@router.post("/pin")
+def pin_set(body: PinBody) -> dict[str, Any]:
+    """Setzt/ändert den PIN. Bei bestehendem PIN muss `current` stimmen."""
+    pin = (body.pin or "").strip()
+    if len(pin) < 4:
+        return {"success": False, "error": "PIN muss mindestens 4 Zeichen haben."}
+    rec = _pin_record()
+    if rec is not None and not _pin_ok(body.current or "", rec):
+        return {"success": False, "error": "Aktueller PIN falsch."}
+    salt = secrets.token_hex(8)
+    ok = _set_app_setting("settings_pin", {"salt": salt, "hash": _hash_pin(pin, salt)})
+    return {"success": ok}
+
+
+@router.delete("/pin")
+def pin_delete(body: PinBody) -> dict[str, Any]:
+    """Entfernt den PIN (nur mit korrektem aktuellem PIN)."""
+    rec = _pin_record()
+    if rec is not None and not _pin_ok(body.current or "", rec):
+        return {"success": False, "error": "Aktueller PIN falsch."}
+    t = table("app_settings")
+    if t is None:
+        return {"success": False, "error": "Supabase nicht konfiguriert."}
+    try:
+        t.delete().eq("key", "settings_pin").execute()
+        return {"success": True}
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "error": str(exc)}
 
 
 def load_schedule() -> dict[str, Any]:
