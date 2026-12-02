@@ -66,7 +66,7 @@ button,input { font:inherit; }
 .ghost:disabled { cursor:not-allowed; opacity:.45; }
 .cart-items { flex:1; min-height:100px; overflow:auto; padding-right:4px; }
 .cart-empty { display:grid; place-items:center; min-height:180px; padding:20px; border:1px dashed var(--line); border-radius:12px; background:#fbfdff; color:var(--muted); text-align:center; font-size:.86rem; }
-.cart-item { display:grid; grid-template-columns:58px minmax(0,1fr); gap:10px; padding:10px 0; border-bottom:1px solid #edf1f5; }
+.cart-item { display:grid; grid-template-columns:58px minmax(0,1fr); gap:10px; padding:10px 12px; border-bottom:1px solid #edf1f5; }
 .cart-item:last-child { border-bottom:0; }
 .cart-thumb { display:flex; align-items:center; justify-content:center; width:58px; height:58px; overflow:hidden; border:1px solid var(--line); border-radius:10px; background:#f8fafc; color:#94a3b8; font-size:.66rem; position:relative; cursor:zoom-in; }
 .cart-thumb img { max-width:100%; max-height:100%; object-fit:contain; }
@@ -224,6 +224,7 @@ button,input { font:inherit; }
     <div style="display:flex;flex-direction:column;gap:16px;max-width:700px">
       <div id="settings-config"></div>
       <div id="settings-cleanup"></div>
+      <div id="settings-log"></div>
     </div>
   </section>
 </main>
@@ -1086,6 +1087,75 @@ async function loadSettings(){
       finally{planSave.disabled=false;planSave.textContent="Zeitplan speichern";}
     };
     secPlan.append(planSave);
+
+    // ── Preis-Prüf-Log (eigener Menüpunkt) ──
+    const lbox=$("settings-log");lbox.replaceChildren();
+    const lcard=node("div","");lcard.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px";
+    const lhead=node("div","");lhead.style.cssText="display:flex;justify-content:space-between;align-items:center;gap:10px";
+    lhead.append(node("h3","","Preis-Prüf-Log"));
+    const lrefresh=node("button","","Aktualisieren");lrefresh.type="button";lrefresh.style.cssText="height:34px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
+    lhead.append(lrefresh);
+    lcard.append(lhead);
+    const lnote=node("div","status","Letzte Prüf-Läufe und Artikel-Logs (Aufbewahrung 30 Tage).");lnote.style.cssText="margin-top:6px;font-size:.78rem";
+    lcard.append(lnote);
+    const runsBox=node("div","");runsBox.style.cssText="margin-top:10px;display:flex;flex-direction:column;gap:6px";
+    lcard.append(runsBox);
+    const lfilter=node("div","");lfilter.style.cssText="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center";
+    const fStatus=node("select","");fStatus.style.cssText="height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#fff";
+    [["","Alle Status"],["ok","ok (gefunden)"],["not_found","nicht gefunden"],["error","Fehler"],["deleted","gelöscht"]].forEach(([v,t])=>{const o=node("option","",t);o.value=v;fStatus.append(o);});
+    const fSupplier=node("select","");fSupplier.style.cssText="height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#fff";
+    [["","Alle Lieferanten"],["Boesner"],["Buttinette"],["VBS"],["Winkler"],["Opitec"],["Irseer"],["IKV"]].forEach(([v])=>{const o=node("option","",v||"Alle Lieferanten");o.value=v;fSupplier.append(o);});
+    lfilter.append(fStatus,fSupplier);
+    lcard.append(lfilter);
+    const llist=node("div","");llist.style.cssText="margin-top:10px;max-height:360px;overflow:auto";
+    lcard.append(llist);
+    lbox.append(lcard);
+
+    const fmtDur=(ms)=>{if(ms===null||ms===undefined)return "—";return ms>=1000?(ms/1000).toFixed(1)+" s":ms+" ms";};
+    const statusColor=(s)=>({ok:"#16a34a",not_found:"#f59e0b",error:"#dc2626",deleted:"#dc2626"}[s]||"#64748b");
+    const renderRuns=(runs)=>{
+      runsBox.replaceChildren();
+      if(!runs.length){runsBox.append(node("div","empty","Noch keine Prüf-Läufe."));return;}
+      const tbl=node("table","");tbl.style.cssText="width:100%;border-collapse:collapse;font-size:.78rem";
+      const hr=node("tr","");
+      ["Zeit","Modus","Gesamt","ok","n. gef.","Fehler","Gelöscht","Retry","Dauer"].forEach(h=>{const th=node("th","",h);th.style.cssText="text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel,#fff)";hr.append(th);});
+      const thead=node("thead","");thead.append(hr);tbl.append(thead);
+      const tb=node("tbody","");
+      runs.forEach(r=>{
+        const tr=node("tr","");
+        const cells=[fmtDate(r.created_at)||"—",r.mode||"—",r.total,r.ok,r.not_found,r.error,r.deleted,r.retried,fmtDur(r.duration_ms)];
+        cells.forEach((v,i)=>{const td=node("td","",v===null||v===undefined?"—":String(v));td.style.cssText="padding:5px 8px;border-bottom:1px solid var(--line);"+(i===0?"white-space:nowrap":"");tr.append(td);});
+        tb.append(tr);
+      });
+      tbl.append(tb);runsBox.append(tbl);
+    };
+    const renderLogs=(items)=>{
+      llist.replaceChildren();
+      if(!items.length){llist.append(node("div","empty","Keine Log-Einträge für diesen Filter."));return;}
+      const tbl=node("table","");tbl.style.cssText="width:100%;border-collapse:collapse;font-size:.78rem";
+      const hr=node("tr","");
+      ["Zeit","Lieferant","Art-Nr.","Methode","Status","Preis","Dauer"].forEach(h=>{const th=node("th","",h);th.style.cssText="text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel,#fff)";hr.append(th);});
+      const thead=node("thead","");thead.append(hr);tbl.append(thead);
+      const tb=node("tbody","");
+      items.forEach(e=>{
+        const tr=node("tr","");
+        const vals=[fmtDate(e.created_at)||"—",e.supplier||"—",e.article_number||"—",e.method||"—",e.status||"—",fmt(e.price_found),fmtDur(e.duration_ms)];
+        vals.forEach((v,i)=>{const td=node("td","",v);td.style.cssText="padding:5px 8px;border-bottom:1px solid var(--line);"+(i===0?"white-space:nowrap":"");if(i===4)td.style.color=statusColor(e.status);tr.append(td);});
+        if(e.error){tr.title=e.error;}
+        tb.append(tr);
+      });
+      tbl.append(tb);llist.append(tbl);
+    };
+    const loadLog=async()=>{
+      llist.textContent="Lade …";
+      const q=`?limit=200${fStatus.value?`&status=${encodeURIComponent(fStatus.value)}`:""}${fSupplier.value?`&supplier=${encodeURIComponent(fSupplier.value)}`:""}`;
+      try{const d=await req("/api/logs/price-check"+q);renderRuns(d.runs||[]);renderLogs(d.items||[]);}
+      catch(e){llist.replaceChildren(node("div","empty","Fehler: "+e.message));}
+    };
+    lrefresh.onclick=loadLog;
+    fStatus.onchange=loadLog;
+    fSupplier.onchange=loadLog;
+    await loadLog();
 
     clbox.append(clcard);
   }catch(e){$("settings-status").textContent="Fehler: "+e.message;}
