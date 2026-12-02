@@ -317,19 +317,25 @@ def _run_search(query: str, is_refresh: bool) -> bool:
 
     with _search_lock:
         _current_query = query
-        # Refresh: nicht auf alten Ergebnissen aufsetzen (alle Shops neu suchen),
-        # sonst überspringt Resume alle bereits "fertigen" Shops und nichts ändert sich.
-        prev = {} if is_refresh else _search_results.get(query, {})
-    all_products: list[dict[str, Any]] = list(prev.get("products", [])) if prev else []
-    shops_done: list[str] = list(prev.get("shops_done", [])) if prev else []
+        prev = _search_results.get(query, {})
+    cached_products: list[dict[str, Any]] = list(prev.get("products", [])) if prev else []
+    if is_refresh:
+        # Refresh: alle Shops neu suchen. Alte Einträge werden NICHT pauschal
+        # behalten – nur Shops, die fehlschlagen, behalten ihre alten Einträge
+        # (dort ist "nicht auffindbar" nicht geprüft).
+        all_products: list[dict[str, Any]] = []
+        shops_done: list[str] = []
+    else:
+        all_products = list(cached_products)
+        shops_done = list(prev.get("shops_done", []))
     done_set = set(shops_done)
     todo = [s for s in shop_names if s not in done_set]
     suspended = False
 
+    errored: list[str] = []
     if todo:
         from concurrent.futures import ThreadPoolExecutor, as_completed
         workers = max(1, min(_mode_workers(query), len(todo)))
-        errored: list[str] = []
         with ThreadPoolExecutor(max_workers=workers) as ex:
             futs = {ex.submit(svc.search_shop, query, name): name for name in todo}
             for fut in as_completed(futs):
@@ -360,6 +366,27 @@ def _run_search(query: str, is_refresh: bool) -> bool:
                     logger.exception("Shop %r Retry fehlgeschlagen: %s", name, exc)
                 _publish(query, all_products, shops_done, shop_total, is_refresh)
                 _throttle(query)
+
+    # Refresh: alte Einträge fehlgeschlagener Shops behalten (nicht auffindbar
+    # ist dort nicht geprüft) + Duplikate entfernen (letzter Treffer gewinnt).
+    if is_refresh and not suspended and errored:
+        errored_l = {str(e).strip().lower() for e in errored}
+        have = {(str(p.get("shop") or "").strip().lower(),
+                 str(p.get("article_number") or "").strip().lower()) for p in all_products}
+        for p in cached_products:
+            shop_l = str(p.get("shop") or "").strip().lower()
+            if shop_l not in errored_l:
+                continue
+            k = (shop_l, str(p.get("article_number") or "").strip().lower())
+            if k not in have:
+                all_products.append(p)
+                have.add(k)
+    dedup: dict[tuple[str, str], dict[str, Any]] = {}
+    for p in all_products:
+        k = (str(p.get("shop") or "").strip().lower(),
+             str(p.get("article_number") or "").strip().lower() or str(p.get("title") or "").strip().lower())
+        dedup[k] = p
+    all_products = list(dedup.values())
 
     with _search_lock:
         _current_query = None
