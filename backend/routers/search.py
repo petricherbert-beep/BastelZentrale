@@ -141,16 +141,18 @@ def search(body: SearchRequest) -> dict:
         log_query(query, "web")
     except Exception as exc:  # noqa: BLE001
         _logger.exception("search_log.write fehlgeschlagen: %s", exc)
-    # Online-Suche im Hintergrund starten
+    # Online-Suche im Hintergrund starten (frischer Cache -> kein Refresh)
     import worker
-    worker.enqueue_search(query)
+    enq = worker.enqueue_search(query)
+    fresh = bool(enq.get("fresh"))
     return {
         "query": query,
         "products": master_products,
         "duration": duration,
         "shop_counts": counts,
-        "cached": False,
-        "online_pending": True,
+        "cached": bool(enq.get("cached")),
+        "fresh": fresh,
+        "online_pending": not fresh,
     }
 
 
