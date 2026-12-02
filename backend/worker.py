@@ -315,6 +315,7 @@ def _run_search(query: str, is_refresh: bool) -> bool:
     if todo:
         from concurrent.futures import ThreadPoolExecutor, as_completed
         workers = max(1, min(_mode_workers(query), len(todo)))
+        errored: list[str] = []
         with ThreadPoolExecutor(max_workers=workers) as ex:
             futs = {ex.submit(svc.search_shop, query, name): name for name in todo}
             for fut in as_completed(futs):
@@ -328,8 +329,20 @@ def _run_search(query: str, is_refresh: bool) -> bool:
                 try:
                     all_products.extend(fut.result())
                 except Exception:  # noqa: BLE001
-                    pass
+                    errored.append(name)
                 shops_done.append(name)
+                _publish(query, all_products, shops_done, shop_total, is_refresh)
+                _throttle(query)
+        # Retry: fehlgeschlagene Shops einmalig erneut versuchen (sequentiell, gedrosselt)
+        if errored and not suspended and _search_mode.get(query, "active") != "suspended":
+            for name in errored:
+                if _search_mode.get(query, "active") == "suspended":
+                    suspended = True
+                    break
+                try:
+                    all_products.extend(svc.search_shop(query, name))
+                except Exception:  # noqa: BLE001
+                    pass
                 _publish(query, all_products, shops_done, shop_total, is_refresh)
                 _throttle(query)
 

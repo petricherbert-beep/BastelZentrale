@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from typing import Any
@@ -211,13 +212,11 @@ def _call_with_timeout(fn, timeout: float):
     return box["v"]
 
 
-def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None]:
+def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None, str]:
     """Ermittelt den aktuellen Preis.
 
-    Zuerst der direkte Shop-Lookup (Artikelnummer -> Preis, z. B. Boesner
-    directorder, Winkler ItemPrices, Irseer /p/ Links). Nur wenn der Shop
-    nicht unterstützt wird oder dort nichts gefunden wurde, Fallback auf
-    Produktseite (og:price/JSON-LD) bzw. Suchmaschine (mit Timeout).
+    Rückgabe: (price, title, method) mit method in
+    direct_lookup | product_page | search | none.
     """
     art = str(item.get("article_number") or "").strip()
     url = item.get("product_url") or ""
@@ -229,21 +228,21 @@ def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None]:
     except Exception:
         hit = None
     if hit and hit.get("price"):
-        return hit["price"], hit.get("title") or title
+        return hit["price"], hit.get("title") or title, "direct_lookup"
     # 2. Preis direkt von der Produktseite
     if url and "/search" not in url:
         p = _price_from_url(url)
         if p:
-            return p, title
+            return p, title, "product_page"
     shop = _SUPPLIER_SHOP.get(str(item.get("supplier") or "").strip().lower())
     if not shop or not art:
-        return None, None
+        return None, None, "none"
     # 3. Suchmaschine-Fallback (mit hartem Timeout, da Playwright/Scraper hängen können)
     try:
         from services.search_service import SearchService
         products = _call_with_timeout(lambda: SearchService().search_shop(art, shop), 25) or []
     except Exception:
-        return None, None
+        return None, None, "none"
     for p in products:
         if (p.get("article_number") or "").strip() != art:
             continue
@@ -253,8 +252,8 @@ def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None]:
         except (TypeError, ValueError):
             pr = None
         if pr and pr > 0:
-            return pr, p.get("title")
-    return None, None
+            return pr, p.get("title"), "search"
+    return None, None, "none"
 
 
 class PriceCheckService:
@@ -265,7 +264,7 @@ class PriceCheckService:
         from db import fetch_all
 
         def _build(o, ps):
-            q = (t.select("id,supplier,product_url,article_number,check_status,not_found_count,last_check_day,title,pack_size")
+            q = (t.select("id,supplier,product_url,article_number,price,check_status,not_found_count,last_check_day,title,pack_size")
                  .eq("user_id", SYS_USER))
             if not all_items:
                 q = q.neq("check_status", "ok")
@@ -286,15 +285,25 @@ class PriceCheckService:
                 shop_cache[s] = _shop_reachable(s)
 
         _lock = threading.Lock()
+        run_id = str(uuid.uuid4())
+        run_start = time.perf_counter()
+        from services import price_log
 
         def _check(it) -> str:
             """Prüft einen Artikel; Rückgabe: ok | not_found | error | deleted."""
             supplier = it.get("supplier", "")
+            art = it.get("article_number")
+            url = it.get("product_url")
+            old_price = it.get("price")
             if not shop_cache.get(supplier, True):
                 t.update({"check_status": "error", "last_checked": "now()",
                           "price_updated_at": "now()"}).eq("id", it["id"]).execute()
+                price_log.log_article(run_id, supplier, art, url, "none", "error",
+                                      price_old=old_price, error="Shop nicht erreichbar")
                 return "error"
-            price, title = _find_price(it)
+            start = time.perf_counter()
+            price, title, method = _find_price(it)
+            dur = int((time.perf_counter() - start) * 1000)
             if price is None:
                 new_count = int(it.get("not_found_count") or 0)
                 if it.get("last_check_day") != today:
@@ -306,8 +315,12 @@ class PriceCheckService:
                     "last_check_day": today,
                     "price_updated_at": "now()",
                 }).eq("id", it["id"]).execute()
+                price_log.log_article(run_id, supplier, art, url, method, "not_found",
+                                      price_old=old_price, duration_ms=dur)
                 if new_count >= 3:
                     t.delete().eq("id", it["id"]).eq("user_id", SYS_USER).execute()
+                    price_log.log_article(run_id, supplier, art, url, method, "deleted",
+                                          price_old=old_price, duration_ms=dur)
                     return "deleted"
                 return "not_found"
             update = {"check_status": "ok", "not_found_count": 0,
@@ -319,6 +332,10 @@ class PriceCheckService:
                 if new_pack and new_pack > 1 and f"{new_pack} Stück" != (it.get("pack_size") or ""):
                     update["pack_size"] = f"{new_pack} Stück"
             t.update(update).eq("id", it["id"]).execute()
+            price_log.log_article(run_id, supplier, art, url, method, "ok",
+                                  price_found=price, price_old=old_price,
+                                  price_new=price, article_on_page=art,
+                                  article_match=True, duration_ms=dur)
             return "ok"
 
         # 1. Hauptdurchlauf (parallel, workers konfigurierbar; Default 4 = schonend)
@@ -339,11 +356,12 @@ class PriceCheckService:
         # 2. Retry-Durchlauf: noch nicht 'ok' (not_found/error) erneut versuchen
         #    (sequentiell, ein zweiter Versuch – fängt transiente Netzwerk-/Shop-Fehler)
         def _build_retry(o, ps):
-            return (t.select("id,supplier,product_url,article_number,check_status,not_found_count,last_check_day,title,pack_size")
+            return (t.select("id,supplier,product_url,article_number,price,check_status,not_found_count,last_check_day,title,pack_size")
                      .eq("user_id", SYS_USER).neq("check_status", "ok")
                      .range(o, o + ps - 1).execute().data)
         retry_rows = fetch_all(_build_retry, limit=None)
         retried = 0
+        not_found = 0
         for it in retry_rows:
             res = _check(it)
             retried += 1
@@ -351,7 +369,15 @@ class PriceCheckService:
                 checked += 1
             elif res == "deleted":
                 deleted += 1
+            elif res == "not_found":
+                not_found += 1
             time.sleep(0.3)
+
+        # 3. Lauf-Zusammenfassung + Aufräumen alter Logs
+        price_log.log_run(run_id, "all" if all_items else "open",
+                          len(rows), checked - deleted, not_found, 0, deleted,
+                          retried, n_workers, int((time.perf_counter() - run_start) * 1000))
+        price_log.prune()
 
         return {"success": True, "checked": checked, "deleted": deleted,
                 "retried": retried, "remaining": len(rows), "workers": n_workers}

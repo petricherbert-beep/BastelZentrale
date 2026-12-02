@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 import config
 from db import get_client
-from routers import cart, search, suppliers, inventory, master, images, jobs, optimize, settings
+from routers import cart, search, suppliers, inventory, master, images, jobs, optimize, settings, logs
 
 app = FastAPI(title="BastelZentrale API", version="0.1.0")
 
@@ -30,6 +30,7 @@ app.include_router(images.router)
 app.include_router(jobs.router)
 app.include_router(optimize.router)
 app.include_router(settings.router)
+app.include_router(logs.router)
 
 
 @app.on_event("startup")
