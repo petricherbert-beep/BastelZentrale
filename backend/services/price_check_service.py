@@ -277,21 +277,17 @@ class PriceCheckService:
         if progress:
             progress(0, total)
 
-        for idx, it in enumerate(rows):
-            if progress:
-                progress(idx + 1, total)
+        def _check(it) -> str:
+            """Prüft einen Artikel; Rückgabe: ok | not_found | error | deleted."""
             supplier = it.get("supplier", "")
-            # 1. Shop-Erreichbarkeit (gecacht)
             if supplier not in shop_cache:
                 shop_cache[supplier] = _shop_reachable(supplier)
             if not shop_cache[supplier]:
                 t.update({"check_status": "error", "last_checked": "now()",
                           "price_updated_at": "now()"}).eq("id", it["id"]).execute()
-                continue
-            # 2. Preis ermitteln (vendored Suchmaschine, exakte Artikelnummer)
+                return "error"
             price, title = _find_price(it)
             if price is None:
-                # 3. nicht gefunden → Zähler, aber nur pro Tag einmal
                 new_count = int(it.get("not_found_count") or 0)
                 if it.get("last_check_day") != today:
                     new_count += 1
@@ -302,14 +298,10 @@ class PriceCheckService:
                     "last_check_day": today,
                     "price_updated_at": "now()",
                 }).eq("id", it["id"]).execute()
-                checked += 1
-                # 4. LÖSCHUNG: nach dem 3. Mal nicht gefunden (>= 3 an verschiedenen Tagen)
                 if new_count >= 3:
                     t.delete().eq("id", it["id"]).eq("user_id", SYS_USER).execute()
-                    deleted += 1
-                time.sleep(0.3)
-                continue
-            # 5. gefunden → Preis aktualisieren (Trigger setzt price_updated_at bei Änderung)
+                    return "deleted"
+                return "not_found"
             update = {"check_status": "ok", "not_found_count": 0,
                       "last_checked": "now()", "price_updated_at": "now()"}
             if price != it.get("price"):
@@ -319,7 +311,34 @@ class PriceCheckService:
                 if new_pack and new_pack > 1 and f"{new_pack} Stück" != (it.get("pack_size") or ""):
                     update["pack_size"] = f"{new_pack} Stück"
             t.update(update).eq("id", it["id"]).execute()
+            return "ok"
+
+        # 1. Hauptdurchlauf (sequentiell)
+        for idx, it in enumerate(rows):
+            if progress:
+                progress(idx + 1, total)
+            res = _check(it)
             checked += 1
+            if res == "deleted":
+                deleted += 1
             time.sleep(0.3)
 
-        return {"success": True, "checked": checked, "deleted": deleted, "remaining": len(rows)}
+        # 2. Retry-Durchlauf: noch nicht 'ok' (not_found/error) erneut versuchen
+        #    (sequentiell, ein zweiter Versuch – fängt transiente Netzwerk-/Shop-Fehler)
+        def _build_retry(o, ps):
+            return (t.select("id,supplier,product_url,article_number,check_status,not_found_count,last_check_day,title,pack_size")
+                     .eq("user_id", SYS_USER).neq("check_status", "ok")
+                     .range(o, o + ps - 1).execute().data)
+        retry_rows = fetch_all(_build_retry, limit=None)
+        retried = 0
+        for it in retry_rows:
+            res = _check(it)
+            retried += 1
+            if res == "ok":
+                checked += 1
+            elif res == "deleted":
+                deleted += 1
+            time.sleep(0.3)
+
+        return {"success": True, "checked": checked, "deleted": deleted,
+                "retried": retried, "remaining": len(rows)}
