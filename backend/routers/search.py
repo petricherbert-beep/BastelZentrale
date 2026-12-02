@@ -51,6 +51,14 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
+_DERIVED = re.compile(r"\blackier\w*")
+
+
+def _clean(s: str) -> str:
+    """Entfernt abgeleitete Formen (lackiert, lackierung), die nicht auf Lack verweisen."""
+    return _DERIVED.sub(" ", s or "")
+
+
 def _word_re(w: str) -> re.Pattern:
     """Wort-Treffer: ab 4 Zeichen auch innerhalb eines Wortes
     (lack -> Klarlack, kleber -> Sekundenkleber). Kurze Wörter (<=3) nur exakt."""
@@ -72,7 +80,7 @@ def _search_master(query: str, limit: int = 50) -> list[dict]:
     scored = []
     for r in rows:
         # Titel/Eigene Bezeichnung/Artikelnummer = starke Treffer
-        main = _norm(" ".join(str(r.get(k) or "") for k in ("title", "own_name", "article_number")))
+        main = _clean(_norm(" ".join(str(r.get(k) or "") for k in ("title", "own_name", "article_number"))))
         cat = _norm(str(r.get("category") or ""))
         exact = sum(1 for wr in word_res if wr.search(main))
         if exact:
@@ -164,7 +172,7 @@ def search_online(query: str) -> dict:
         art_re = _word_re(qn) if qn else None
 
         def _relevant(p):
-            if any(wr.search(_norm(p.get("title") or "")) for wr in word_res):
+            if any(wr.search(_clean(_norm(p.get("title") or ""))) for wr in word_res):
                 return True
             art = (p.get("article_number") or "").strip().lower()
             return bool(art_re and art_re.search(art))
