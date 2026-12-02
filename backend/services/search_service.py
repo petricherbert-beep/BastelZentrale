@@ -21,7 +21,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-_DEFAULT_PATH = "/home/oliver/Schreibtisch/Suchmaschine"
+_DEFAULT_PATH = Path(__file__).resolve().parent.parent / "Suchmaschine"
 
 _module_lock = threading.Lock()
 _module: Any = None  # das geladene Suchmaschine-Modul

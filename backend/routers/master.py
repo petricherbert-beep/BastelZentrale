@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import io
+import logging
 
 from fastapi import APIRouter, Query, Response
 from openpyxl import Workbook
 from pydantic import BaseModel
 
-from db import table
+from db import table, cart_key
+
+_logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/master-items", tags=["master"])
 SYS_USER = "00000000-0000-0000-0000-000000000001"
@@ -173,7 +176,6 @@ def delete_item(item_id: str) -> dict:
 @router.get("/export.xlsx")
 def export_xlsx() -> Response:
     import datetime
-    import hashlib
 
     import requests
     from openpyxl.drawing.image import Image as XLImage
@@ -199,9 +201,7 @@ def export_xlsx() -> Response:
     if ct is not None:
         for c in (ct.select("*").eq("user_id", SYS_USER).execute().data or []):
             p = c.get("product") or {}
-            raw = "|".join((str(p.get("shop", "")), str(p.get("product_url", "")),
-                            str(p.get("article_number", "")), str(p.get("title", "")))).lower().encode("utf-8")
-            key = hashlib.sha1(raw).hexdigest()[:16]
+            key = cart_key(p)
             qty_map[key] = int(c.get("quantity", 1))
 
     def _fmt_dt(v) -> str:
@@ -209,7 +209,8 @@ def export_xlsx() -> Response:
             return ""
         try:
             return datetime.datetime.fromisoformat(str(v).replace("Z", "+00:00")).strftime("%d.%m.%y %H:%M")
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            _logger.exception("Datum parsen fehlgeschlagen (%r): %s", v, exc)
             return str(v)[:16]
 
     header = ["Kategorie", "Eigene Bezeichnung", "Shopbezeichnung", "Artikelnummer",
@@ -230,9 +231,9 @@ def export_xlsx() -> Response:
         price = float(price) if price is not None else 0.0
         price_old = r.get("price_old")
         price_old = float(price_old) if price_old is not None else None
-        raw = "|".join((str(r.get("supplier", "")), str(r.get("product_url", "")),
-                        str(r.get("article_number", "")), str(r.get("title", "")))).lower().encode("utf-8")
-        qty = qty_map.get(hashlib.sha1(raw).hexdigest()[:16], 0)
+        key = cart_key({"shop": r.get("supplier", ""), "product_url": r.get("product_url", ""),
+                        "article_number": r.get("article_number", ""), "title": r.get("title", "")})
+        qty = qty_map.get(key, 0)
         total = round(price * qty, 2)
         change = round(price - price_old, 2) if price_old is not None else None
         nfc = int(r.get("not_found_count") or 0)
@@ -266,8 +267,8 @@ def export_xlsx() -> Response:
                 img.height = 64
                 ws.add_image(img, f"I{i}")
                 ws.row_dimensions[i].height = 50
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                _logger.exception("Bild-Download für Artikel %s fehlgeschlagen: %s", r.get("article_number"), exc)
         ws.cell(row=i, column=10, value=_fmt_dt(r.get("price_updated_at")))
         cold = ws.cell(row=i, column=11, value=price_old); cold.number_format = eur
         cchg = ws.cell(row=i, column=12, value=change); cchg.number_format = chg
@@ -321,6 +322,7 @@ def add_category(body: CatName) -> dict:
     try:
         ct.upsert({"user_id": SYS_USER, "name": name}, on_conflict="user_id,name").execute()
     except Exception as exc:  # noqa: BLE001
+        _logger.exception("Kategorie anlegen fehlgeschlagen: %s", exc)
         return {"success": False, "error": str(exc)}
     return {"success": True, "category": name}
 
@@ -338,8 +340,9 @@ def rename_category(body: CatRename) -> dict:
             ct.delete().eq("user_id", SYS_USER).eq("name", old).execute()
             ct.upsert({"user_id": SYS_USER, "name": new}, on_conflict="user_id,name").execute()
         if mt is not None:
-            mt.update({"category": new}).eq("user_id", SYS_USER).eq("category", old).execute()
+            mt.update({"category": "Unklar"}).eq("user_id", SYS_USER).eq("category", name).execute()
     except Exception as exc:  # noqa: BLE001
+        _logger.exception("Kategorie löschen fehlgeschlagen: %s", exc)
         return {"success": False, "error": str(exc)}
     return {"success": True}
 

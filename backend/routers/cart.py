@@ -1,29 +1,16 @@
 """Warenkorb-Endpunkte (Supabase cart_items)."""
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from db import table
+from db import table, cart_key
 
 router = APIRouter(prefix="/api/cart", tags=["cart"])
 
 SYS_USER = "00000000-0000-0000-0000-000000000001"
-
-
-def cart_key(product: dict[str, Any]) -> str:
-    raw = "|".join(
-        (
-            str(product.get("shop", "")),
-            str(product.get("product_url", "")),
-            str(product.get("article_number", "")),
-            str(product.get("title", "")),
-        )
-    ).lower().encode("utf-8")
-    return hashlib.sha1(raw).hexdigest()[:16]
 
 
 def _snapshot() -> dict[str, Any]:
@@ -115,7 +102,7 @@ def clear_cart() -> dict[str, Any]:
     t = table("cart_items")
     if t is None:
         raise HTTPException(501, "Supabase nicht konfiguriert")
-    t.delete().eq("user_id", SYS_USER).neq("cart_key", "").execute()
+    t.delete().eq("user_id", SYS_USER).execute()
     return _snapshot()
 
 

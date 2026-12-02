@@ -1,6 +1,7 @@
 """BastelZentrale – FastAPI Backend (geteilt für Web + Android)."""
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -13,6 +14,8 @@ from db import get_client
 from routers import cart, search, suppliers, inventory, master, images, jobs, optimize, settings, logs
 
 app = FastAPI(title="BastelZentrale API", version="0.1.0")
+
+logger = logging.getLogger(__name__)
 
 app.add_middleware(
     CORSMiddleware,
@@ -56,8 +59,8 @@ def _start_keepalive() -> None:
             time.sleep(8 * 60)
             try:
                 urllib.request.urlopen(url, timeout=10).read()
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Keepalive-Ping fehlgeschlagen: %s", exc)
 
     threading.Thread(target=_loop, daemon=True).start()
 
@@ -77,7 +80,8 @@ def _start_scheduler() -> None:
         try:
             from routers.settings import load_schedule
             return load_schedule()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Scheduler-Konfig laden fehlgeschlagen: %s", exc)
             return {}
 
     def _run_update(tasks: list[str]) -> None:
@@ -113,7 +117,8 @@ def _start_scheduler() -> None:
                 try:
                     from services.search_log import list_queries
                     terms = [q.get("query") for q in list_queries(2000) if q.get("query")]
-                except Exception:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("Suchlog-Abfrage für Automation fehlgeschlagen: %s", exc)
                     terms = []
                 if terms:
                     import worker
@@ -176,13 +181,13 @@ def export_pdf() -> FileResponse:
                 {"error": f"Budget überschritten ({_snap_pre['total']:.2f} € > {_budget:.2f} €). Export gesperrt."},
                 status_code=400,
             )
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Budget-Prüfung fehlgeschlagen: %s", exc)
 
     try:
         sync_to_master()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("sync_to_master fehlgeschlagen: %s", exc)
 
     # Bestellung in Historie speichern
     try:
@@ -199,8 +204,8 @@ def export_pdf() -> FileResponse:
                     "budget_ok": True,
                     "pdf_path": json.dumps(snap, ensure_ascii=False),
                 }).execute()
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Bestellung-Historie speichern fehlgeschlagen: %s", exc)
 
     try:
         data = export_zip()

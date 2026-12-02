@@ -16,7 +16,7 @@ import math
 from typing import Any
 
 import config
-from db import table
+from db import table, cart_key
 
 SYS_USER = "00000000-0000-0000-0000-000000000001"
 
@@ -479,16 +479,13 @@ class CartOptimizationService:
         return result
 
     def _write_cart(self, after: list[dict[str, Any]]) -> None:
-        import hashlib
         t = table("cart_items")
         if t is None:
             return
         rows = []
         for a in after:
             p = a["product"]
-            raw = "|".join((p.get("shop", ""), p.get("product_url", ""),
-                            p.get("article_number", ""), p.get("title", ""))).lower().encode()
-            key = hashlib.sha1(raw).hexdigest()[:16]
+            key = cart_key(p)
             rows.append({"user_id": SYS_USER, "cart_key": key, "product": p,
                          "quantity": int(a["quantity"])})
         keys = [r["cart_key"] for r in rows]

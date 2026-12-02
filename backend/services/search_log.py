@@ -4,11 +4,12 @@ Zweck: Alle vom Nutzer gestarteten Suchanfragen werden mit Zeitstempel
 gespeichert, um die Liste später zu bereinigen und häufige Begriffe
 automatisch suchen zu lassen.
 
-Nie werfen: Logging-Fehler dürfen die Suche nicht beeinträchtigen.
+Logging-Fehler werden protokolliert, beeinträchtigen die Suche aber nie.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 import threading
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 _lock = threading.RLock()
+_logger = logging.getLogger(__name__)
 
 
 def _pick_log_path() -> Path:
@@ -29,6 +31,7 @@ def _pick_log_path() -> Path:
             pass
         return p
     except Exception:  # noqa: BLE001 – z. B. read-only FS (Render) -> /tmp
+        _logger.debug("Such-Log-Pfad nicht beschreibbar, Fallback /tmp")
         return Path(tempfile.gettempdir()) / "bastelzentrale_search_log.jsonl"
 
 
@@ -39,7 +42,8 @@ def _sb_table():
     try:
         from db import table
         return table("search_log")
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("search_log Tabelle nicht verfügbar: %s", exc)
         return None
 
 
@@ -53,9 +57,11 @@ def log_query(query: str, source: str = "web") -> None:
         if t is not None:
             try:
                 t.insert({"query": query, "source": source}).execute()
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
+                _logger.exception("search_log Insert (Supabase) fehlgeschlagen: %s", exc)
                 pass
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("search_log log_query äußerer Fehler: %s", exc)
         pass
     try:
         with _lock:
@@ -63,7 +69,8 @@ def log_query(query: str, source: str = "web") -> None:
             ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
             with open(_LOG_PATH, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps({"query": query, "source": source, "ts": ts}, ensure_ascii=False) + "\n")
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("Such-Log-Datei schreiben fehlgeschlagen: %s", exc)
         pass
 
 
@@ -100,9 +107,11 @@ def _file_rows() -> list[dict[str, Any]]:
                     continue
                 try:
                     rows.append(json.loads(line))
-                except Exception:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001
+                    _logger.exception("Such-Log-Zeile parsen fehlgeschlagen: %s", exc)
                     continue
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("Such-Log-Datei lesen fehlgeschlagen: %s", exc)
         pass
     return rows
 
@@ -115,7 +124,8 @@ def list_queries(limit: int = 2000) -> list[dict[str, Any]]:
         try:
             res = t.select("query,ts").order("ts", desc=True).limit(limit).execute()
             rows = res.data or []
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            _logger.exception("search_log Abfrage fehlgeschlagen: %s", exc)
             rows = []
     if not rows:
         rows = _file_rows()[-limit:]
@@ -129,14 +139,16 @@ def clear_queries() -> int:
     if t is not None:
         try:
             t.delete().neq("query", "").execute()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            _logger.exception("search_log Löschen (Supabase) fehlgeschlagen: %s", exc)
             pass
     try:
         with _lock:
             if _LOG_PATH.exists():
                 removed = len(_file_rows())
                 _LOG_PATH.write_text("", encoding="utf-8")
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("Such-Log-Datei leeren fehlgeschlagen: %s", exc)
         pass
     return removed
 
@@ -150,7 +162,8 @@ def delete_query(query: str) -> bool:
     if t is not None:
         try:
             t.delete().eq("query", query).execute()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            _logger.exception("Such-Log-Eintrag löschen (Supabase) fehlgeschlagen: %s", exc)
             pass
     try:
         with _lock:
@@ -159,7 +172,8 @@ def delete_query(query: str) -> bool:
                 "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
                 encoding="utf-8",
             )
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("Such-Log-Eintrag löschen (Datei) fehlgeschlagen: %s", exc)
         pass
     return True
 
@@ -174,7 +188,8 @@ def rename_query(old: str, new: str) -> bool:
     if t is not None:
         try:
             t.update({"query": new}).eq("query", old).execute()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            _logger.exception("Such-Log-Eintrag umbenennen (Supabase) fehlgeschlagen: %s", exc)
             pass
     try:
         with _lock:
@@ -186,6 +201,7 @@ def rename_query(old: str, new: str) -> bool:
                 "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
                 encoding="utf-8",
             )
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("Such-Log-Eintrag umbenennen (Datei) fehlgeschlagen: %s", exc)
         pass
     return True

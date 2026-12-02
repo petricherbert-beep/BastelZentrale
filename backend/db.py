@@ -1,6 +1,8 @@
 """Supabase-Client (serverseitig, Secret-Key umgeht RLS)."""
 from __future__ import annotations
 
+import hashlib
+import logging
 import threading
 from typing import Any
 
@@ -10,6 +12,20 @@ import config
 
 _client: Client | None = None
 _lock = threading.Lock()
+logger = logging.getLogger(__name__)
+
+
+def cart_key(product: dict[str, Any]) -> str:
+    """Stabiler Warenkorb-Key aus Produkt-Attributen (SHA-1, 16 Hex)."""
+    raw = "|".join(
+        (
+            str(product.get("shop", "")),
+            str(product.get("product_url", "")),
+            str(product.get("article_number", "")),
+            str(product.get("title", "")),
+        )
+    ).lower().encode("utf-8")
+    return hashlib.sha1(raw).hexdigest()[:16]
 
 
 def get_client() -> Client | None:
@@ -50,7 +66,8 @@ def select_all(name: str, limit: int = 1000) -> list[dict[str, Any]]:
     try:
         res = t.select("*").limit(limit).execute()
         return res.data or []
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("select_all(%s) fehlgeschlagen: %s", name, exc)
         return []
 
 
@@ -69,7 +86,8 @@ def fetch_all(build, page_size: int = 1000, limit: int | None = None) -> list[di
         ps = page_size if remaining is None else min(page_size, remaining)
         try:
             page = build(offset, ps) or []
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("fetch_all page fetch failed at offset %s: %s", offset, exc)
             break
         rows.extend(page)
         if len(page) < ps:

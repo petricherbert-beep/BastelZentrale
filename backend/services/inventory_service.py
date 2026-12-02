@@ -19,7 +19,7 @@ from typing import Any
 from openpyxl import load_workbook
 
 import config
-from db import table
+from db import table, cart_key
 
 SYS_USER = "00000000-0000-0000-0000-000000000001"
 
@@ -377,10 +377,7 @@ class InventoryService:
         return {"success": True, "added": added, "skipped": skipped, "total": round(total, 2)}
 
     def _add_to_cart(self, product: dict[str, Any], qty: int) -> None:
-        import hashlib
-        raw = "|".join((product.get("shop", ""), product.get("product_url", ""),
-                        product.get("article_number", ""), product.get("title", ""))).lower().encode()
-        key = hashlib.sha1(raw).hexdigest()[:16]
+        key = cart_key(product)
         t = table("cart_items")
         if t is None:
             return

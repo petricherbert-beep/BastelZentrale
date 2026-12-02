@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import sys
 import hashlib
 import secrets
@@ -14,6 +15,8 @@ from pydantic import BaseModel
 
 import config
 from db import table, upsert
+
+_logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 SYS_USER = "00000000-0000-0000-0000-000000000001"
@@ -72,11 +75,12 @@ def _get_app_setting(key: str, default: Any) -> Any:
             if isinstance(v, str):
                 try:
                     v = json.loads(v)
-                except Exception:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001
+                    _logger.exception("App-Setting %r JSON-Parse fehlgeschlagen: %s", key, exc)
                     pass
             return v if v is not None else default
     except Exception:  # noqa: BLE001
-        pass
+        _logger.exception("_get_app_setting(%r) fehlgeschlagen", key)
     return default
 
 
@@ -87,7 +91,8 @@ def _set_app_setting(key: str, value: Any) -> bool:
     try:
         t.upsert({"key": key, "value": value}, on_conflict="key").execute()
         return True
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("_set_app_setting(%r) fehlgeschlagen: %s", key, exc)
         return False
 
 
@@ -103,7 +108,8 @@ def _hash_pin(pin: str, salt: str) -> str:
 def _pin_ok(pin: str, rec: dict[str, Any]) -> bool:
     try:
         return secrets.compare_digest(_hash_pin(pin or "", str(rec.get("salt") or "")), str(rec.get("hash")))
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("PIN-Vergleich fehlgeschlagen: %s", exc)
         return False
 
 
@@ -152,6 +158,7 @@ def pin_delete(body: PinBody) -> dict[str, Any]:
         t.delete().eq("key", "settings_pin").execute()
         return {"success": True}
     except Exception as exc:  # noqa: BLE001
+        _logger.exception("PIN löschen fehlgeschlagen: %s", exc)
         return {"success": False, "error": str(exc)}
 
 
@@ -177,7 +184,8 @@ def _update_json_supplier(name: str, key: str, value: Any) -> None:
             return
         suppliers[target][key] = value
         _save_config(data)
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("Lieferanten-Update (%s, %s) fehlgeschlagen: %s", name, key, exc)
         pass
 
 
@@ -505,13 +513,15 @@ def cache_clear() -> dict[str, Any]:
         try:
             res = t.delete().neq("query", "").execute()
             removed = len(res.data or [])
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            _logger.exception("search_cache Löschen fehlgeschlagen: %s", exc)
             pass
     try:
         import worker
         worker._CACHE_PATH.write_text("{}", encoding="utf-8")
         with worker._search_lock:
             worker._search_results.clear()
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("Lokaler Such-Cache leeren fehlgeschlagen: %s", exc)
         pass
     return {"success": True, "removed": removed}

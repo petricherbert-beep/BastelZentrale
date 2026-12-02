@@ -4,18 +4,19 @@ Sicherheitsregeln (laut Nutzer):
   - Shop muss erreichbar sein (Homepage HTTP 200), sonst Status "error" (kein Zählen)
   - Artikel-Suche mit Retry (bis zu 3 Versuche)
   - "nicht gefunden" zählt nur bei erreichbarem Shop + 3 sauberen Fehlversuchen
-  - LÖSCHUNG erst wenn not_found_count >= 2 UND an verschiedenen Tagen geprüft
+  - LÖSCHUNG erst wenn not_found_count >= 3 UND an verschiedenen Tagen geprüft
   - KEIN Backup (laut Nutzer)
   - Packungsmenge (Stück/Pack) wird aus dem Shop-HTML erkannt und korrigiert
 """
 from __future__ import annotations
 
+import logging
 import re
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import requests
@@ -25,6 +26,8 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 import config
 from db import table
+
+logger = logging.getLogger(__name__)
 
 SYS_USER = "00000000-0000-0000-0000-000000000001"
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36"}
@@ -204,7 +207,8 @@ def _call_with_timeout(fn, timeout: float):
     def _target():
         try:
             box["v"] = fn()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("_call_with_timeout Target-Fehler: %s", exc)
             box["v"] = None
     th = threading.Thread(target=_target, daemon=True)
     th.start()
@@ -241,7 +245,8 @@ def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None, str]:
     try:
         from services.search_service import SearchService
         products = _call_with_timeout(lambda: SearchService().search_shop(art, shop), 25) or []
-    except Exception:
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Suchmaschine-Fallback fehlgeschlagen für Artikel %s: %s", art, exc)
         return None, None, "none"
     for p in products:
         if (p.get("article_number") or "").strip() != art:
@@ -296,8 +301,9 @@ class PriceCheckService:
             url = it.get("product_url")
             old_price = it.get("price")
             if not shop_cache.get(supplier, True):
-                t.update({"check_status": "error", "last_checked": "now()",
-                          "price_updated_at": "now()"}).eq("id", it["id"]).execute()
+                now_iso = datetime.now(datetime.timezone.utc).isoformat()
+                t.update({"check_status": "error", "last_checked": now_iso,
+                          "price_updated_at": now_iso}).eq("id", it["id"]).execute()
                 price_log.log_article(run_id, supplier, art, url, "none", "error",
                                       price_old=old_price, error="Shop nicht erreichbar")
                 return "error"
@@ -308,12 +314,13 @@ class PriceCheckService:
                 new_count = int(it.get("not_found_count") or 0)
                 if it.get("last_check_day") != today:
                     new_count += 1
+                now_iso = datetime.now(datetime.timezone.utc).isoformat()
                 t.update({
                     "check_status": "not_found",
                     "not_found_count": new_count,
-                    "last_checked": "now()",
+                    "last_checked": now_iso,
                     "last_check_day": today,
-                    "price_updated_at": "now()",
+                    "price_updated_at": now_iso,
                 }).eq("id", it["id"]).execute()
                 price_log.log_article(run_id, supplier, art, url, method, "not_found",
                                       price_old=old_price, duration_ms=dur)
@@ -323,8 +330,9 @@ class PriceCheckService:
                                           price_old=old_price, duration_ms=dur)
                     return "deleted"
                 return "not_found"
+            now_iso = datetime.now(datetime.timezone.utc).isoformat()
             update = {"check_status": "ok", "not_found_count": 0,
-                      "last_checked": "now()", "price_updated_at": "now()"}
+                      "last_checked": now_iso, "price_updated_at": now_iso}
             if price != it.get("price"):
                 update["price"] = price
             if title:

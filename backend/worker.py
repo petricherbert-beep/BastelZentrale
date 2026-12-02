@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import logging
 import os
 import queue
 import tempfile
@@ -24,6 +25,8 @@ from typing import Any
 
 from services.image_service import download_missing
 from services.price_check_service import PriceCheckService
+
+logger = logging.getLogger(__name__)
 
 # --- Allgemeine Queue (Bilder, Preis-Prüfung) ---
 _queue: queue.Queue[dict[str, Any]] = queue.Queue()
@@ -89,7 +92,8 @@ def _sb_table():
     try:
         from db import table
         return table("search_cache")
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("search_cache Tabelle nicht verfügbar: %s", exc)
         return None
 
 
@@ -100,7 +104,8 @@ def _file_load() -> dict[str, dict[str, Any]]:
                 return {}
             data = json.loads(_CACHE_PATH.read_text(encoding="utf-8"))
             return data if isinstance(data, dict) else {}
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Such-Cache-Datei lesen fehlgeschlagen: %s", exc)
         return {}
 
 
@@ -113,7 +118,8 @@ def _file_save(query: str, entry: dict[str, Any]) -> None:
                 keep = sorted(data.items(), key=lambda kv: kv[1].get("ts", 0))[-_CACHE_MAX:]
                 data = dict(keep)
             _CACHE_PATH.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Such-Cache-Datei schreiben fehlgeschlagen: %s", exc)
         pass
 
 
@@ -123,7 +129,8 @@ def _save_cache(query: str, entry: dict[str, Any]) -> None:
         try:
             t.upsert({"query": query, "payload": entry,
                       "done": bool(entry.get("done"))}, on_conflict="query").execute()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Such-Cache Supabase upsert fehlgeschlagen: %s", exc)
             pass
     _file_save(query, entry)  # lokaler Fallback
     _prune_old_cache()
@@ -148,7 +155,8 @@ def _prune_old_cache(max_age_days: int = 30) -> None:
         import datetime
         cutoff = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=max_age_days)
         t.delete().lt("ts", cutoff.isoformat()).execute()
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Such-Cache-Prunung fehlgeschlagen: %s", exc)
         pass
 
 
@@ -163,7 +171,8 @@ def _cache_get(query: str) -> dict[str, Any] | None:
                     p = json.loads(p)
                 if isinstance(p, dict) and p.get("done"):
                     return p
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Such-Cache-Lesung (Supabase) fehlgeschlagen: %s", exc)
             pass
     entry = _file_load().get(query)
     if entry and entry.get("done"):
@@ -252,14 +261,16 @@ def run_automation_search(terms: list[str]) -> dict[str, Any]:
     svc = SearchService()
     try:
         shop_names = svc.shop_names
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Shop-Namen laden fehlgeschlagen: %s", exc)
         shop_names = []
     done: list[str] = []
     failed: list[str] = []
     for term in terms:
         try:
             products = svc.search(term)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Automation-Suche fehlgeschlagen für Begriff %r: %s", term, exc)
             failed.append(term)
             continue
         entry = {
@@ -330,7 +341,8 @@ def _run_search(query: str, is_refresh: bool) -> bool:
                 name = futs[fut]
                 try:
                     all_products.extend(fut.result())
-                except Exception:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("Shop %r Suche fehlgeschlagen: %s", name, exc)
                     errored.append(name)
                 shops_done.append(name)
                 _publish(query, all_products, shops_done, shop_total, is_refresh)
@@ -343,8 +355,8 @@ def _run_search(query: str, is_refresh: bool) -> bool:
                     break
                 try:
                     all_products.extend(svc.search_shop(query, name))
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("Shop %r Retry fehlgeschlagen: %s", name, exc)
                 _publish(query, all_products, shops_done, shop_total, is_refresh)
                 _throttle(query)
 
@@ -392,6 +404,7 @@ def _search_worker_loop() -> None:
             try:
                 suspended = _run_search(query, is_refresh)
             except Exception as exc:  # noqa: BLE001
+                logger.exception("Search worker failed for query %r: %s", query, exc)
                 suspended = False
                 with _search_lock:
                     _search_results[query] = {

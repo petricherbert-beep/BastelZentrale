@@ -1,6 +1,7 @@
 """Such-Endpunkt (Multi-Shop + Gesamtliste)."""
 from __future__ import annotations
 
+import logging
 import re
 import time
 from typing import Any
@@ -10,6 +11,8 @@ from pydantic import BaseModel
 
 from db import table
 from services.search_service import SearchService
+
+_logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["search"])
 _service = SearchService()
@@ -136,8 +139,8 @@ def search(body: SearchRequest) -> dict:
     try:
         from services.search_log import log_query
         log_query(query, "web")
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("search_log.write fehlgeschlagen: %s", exc)
     # Online-Suche im Hintergrund starten
     import worker
     worker.enqueue_search(query)
