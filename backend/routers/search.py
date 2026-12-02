@@ -51,6 +51,13 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
+def _word_re(w: str) -> re.Pattern:
+    """Wort-Treffer: ab 4 Zeichen auch als Präfix (Sprühflasche -> Sprühflaschen)."""
+    if len(w) >= 4:
+        return re.compile(r"\b" + re.escape(w))
+    return re.compile(r"\b" + re.escape(w) + r"\b")
+
+
 def _search_master(query: str, limit: int = 50) -> list[dict]:
     """Durchsucht die Gesamtliste (master_items) nach Titel/Artikelnr/Eigener Bezeichnung."""
     words = [w for w in _norm(query).split() if len(w) >= 3]
@@ -59,8 +66,8 @@ def _search_master(query: str, limit: int = 50) -> list[dict]:
     rows = _load_master_rows()
     qn = _norm(query)
     # Wort-Boundary-Muster pro Suchbegriff (verhindert "gel" in "gelb"/"kugel")
-    word_res = [re.compile(r"\b" + re.escape(w) + r"\b") for w in words]
-    qn_word = re.compile(r"\b" + re.escape(qn) + r"\b") if qn else None
+    word_res = [_word_re(w) for w in words]
+    qn_word = _word_re(qn) if qn else None
     scored = []
     for r in rows:
         hay = _norm(" ".join(str(r.get(k) or "") for k in ("title", "own_name", "article_number", "category")))
@@ -148,9 +155,9 @@ def search_online(query: str) -> dict:
     # ODER die Artikelnummer dem Suchbegriff entspricht (Artikelnummer-Abfragen wie 502234)
     words = [w for w in _norm(query).split() if len(w) >= 3]
     if words:
-        word_res = [re.compile(r"\b" + re.escape(w) + r"\b") for w in words]
+        word_res = [_word_re(w) for w in words]
         qn = _norm(query)
-        art_re = re.compile(r"\b" + re.escape(qn) + r"\b") if qn else None
+        art_re = _word_re(qn) if qn else None
 
         def _relevant(p):
             if any(wr.search(_norm(p.get("title") or "")) for wr in word_res):
