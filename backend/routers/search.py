@@ -70,21 +70,24 @@ def _search_master(query: str, limit: int = 50) -> list[dict]:
     qn_word = _word_re(qn) if qn else None
     scored = []
     for r in rows:
-        hay = _norm(" ".join(str(r.get(k) or "") for k in ("title", "own_name", "article_number", "category")))
-        # Exakte Wort-Treffer (Boundary) zählen 100, Substring nur 5 (Fallback)
-        exact = sum(1 for wr in word_res if wr.search(hay))
-        substr = sum(1 for w in words if w in hay) - exact
-        matched = exact * 100 + substr * 5
-        if matched == 0:
+        # Titel/Eigene Bezeichnung/Artikelnummer = starke Treffer
+        main = _norm(" ".join(str(r.get(k) or "") for k in ("title", "own_name", "article_number")))
+        cat = _norm(str(r.get("category") or ""))
+        exact = sum(1 for wr in word_res if wr.search(main))
+        if exact:
+            matched = exact * 100
+            # +200 nur bei exaktem Wort-Treffer des Gesamt-Queries (nicht Substring)
+            if qn_word and qn_word.search(main):
+                matched += 200
+            scored.append((matched, r))
             continue
-        # +200 nur bei exaktem Wort-Treffer des Gesamt-Queries (nicht Substring)
-        if qn_word and qn_word.search(hay):
-            matched += 200
-        scored.append((matched, r))
+        # Kategorie nur als schwacher Treffer (z. B. Suche nach "Werkzeug"),
+        # damit "lack" nicht die ganze Kategorie "Lacke / Kleber" zurückgibt.
+        if qn_word and qn_word.search(cat):
+            scored.append((10, r))
     scored.sort(key=lambda x: -x[0])
-    # Wenn es exakte Wort-Treffer gibt, Substring-Fallbacks (Score < 100) ausblenden
-    has_exact = any(s >= 100 for s, _ in scored)
-    if has_exact:
+    # Wenn es starke Treffer gibt, Kategorie-Fallbacks (Score 10) ausblenden
+    if any(s >= 100 for s, _ in scored):
         scored = [(s, r) for s, r in scored if s >= 100]
     out = []
     for score, r in scored[:limit]:
