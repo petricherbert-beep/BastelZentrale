@@ -106,6 +106,69 @@ def clear_cart() -> dict[str, Any]:
     return _snapshot()
 
 
+@router.post("/refresh-prices")
+def refresh_prices() -> dict[str, Any]:
+    """Aktualisiert die Preise aller Warenkorb-Artikel.
+
+    Rückgabe enthält pro Artikel den (neuen) Preis und ob er gefunden wurde.
+    Artikel ohne Preis werden für den Export gesperrt.
+    """
+    t = table("cart_items")
+    if t is None:
+        raise HTTPException(501, "Supabase nicht konfiguriert")
+    rows = t.select("*").eq("user_id", SYS_USER).execute().data or []
+    results: list[dict[str, Any]] = []
+    for r in rows:
+        p = r.get("product") or {}
+        supplier = str(p.get("shop") or "")
+        art = str(p.get("article_number") or "")
+        title = p.get("title") or ""
+        price, found_title, method = None, title, "none"
+        try:
+            from services.price_check_service import _find_price
+            price, found_title, method = _find_price({
+                "supplier": supplier, "article_number": art,
+                "product_url": p.get("product_url") or "", "title": title,
+            })
+        except Exception:  # noqa: BLE001
+            price, method = None, "none"
+        if price is not None:
+            np = dict(p)
+            np["price"] = price
+            if found_title:
+                np["title"] = found_title
+            t.update({"product": np}).eq("cart_key", r.get("cart_key")).eq("user_id", SYS_USER).execute()
+        results.append({
+            "key": r.get("cart_key"), "article_number": art, "title": title,
+            "supplier": supplier, "price": price, "method": method, "ok": price is not None,
+        })
+    missing = [x for x in results if not x["ok"]]
+    return {"items": results, "missing": missing, "missing_count": len(missing)}
+
+
+@router.get("/alternatives")
+def alternatives(key: str = "", query: str = "") -> dict[str, Any]:
+    """Sucht Ersatzartikel zu einem Warenkorb-Artikel (per Titel/Artikelnummer)."""
+    t = table("cart_items")
+    if t is None:
+        raise HTTPException(501, "Supabase nicht konfiguriert")
+    q = (query or "").strip()
+    if not q and key:
+        rows = t.select("*").eq("cart_key", key).eq("user_id", SYS_USER).execute().data or []
+        if rows:
+            p = rows[0].get("product") or {}
+            q = str(p.get("title") or p.get("article_number") or "").strip()
+    if not q:
+        return {"items": []}
+    try:
+        from services.search_service import SearchService
+        products = SearchService().search(q)
+    except Exception as exc:  # noqa: BLE001
+        return {"items": [], "error": str(exc)}
+    out = [p for p in products if p.get("price")][:5]
+    return {"items": out, "query": q}
+
+
 def sync_to_master() -> dict[str, int]:
     """Übersetzt Warenkorb-Artikel in die Gesamtliste (master_items).
     Duplikate (Artikelnummer + Lieferant) werden aktualisiert, neue angelegt."""

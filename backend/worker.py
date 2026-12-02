@@ -282,6 +282,7 @@ def run_automation_search(terms: list[str]) -> dict[str, Any]:
         with _search_lock:
             _search_results[term] = entry
         _save_cache(term, entry)
+        threading.Thread(target=_cache_search_images, args=(term, products), daemon=True).start()
         done.append(term)
     return {"success": True, "done": done, "failed": failed}
 
@@ -302,6 +303,47 @@ def _publish(query: str, products: list, shops_done: list, shop_total: int, is_r
                 "products": list(products), "done": False, "refreshing": True,
                 "shops_done": list(shops_done), "shops_total": shop_total,
             }
+
+
+_img_inflight: set[str] = set()
+_img_lock = threading.Lock()
+
+
+def _cache_search_images(query: str, products: list[dict[str, Any]], limit: int = 40) -> None:
+    """Cacht externe Produktbilder dauerhaft (begrenzt), damit Treffer schnell laden."""
+    try:
+        from services.image_service import cache_image_url
+    except Exception:  # noqa: BLE001
+        return
+    todo = [p for p in products
+            if p.get("image_url") and "/storage/v1/object/public/" not in str(p["image_url"])]
+    changed = False
+    for p in todo[:limit]:
+        url = str(p["image_url"])
+        with _img_lock:
+            if url in _img_inflight:
+                continue
+            _img_inflight.add(url)
+        try:
+            new = cache_image_url(url)
+            if new and new != url:
+                p["image_url"] = new
+                changed = True
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            with _img_lock:
+                _img_inflight.discard(url)
+    if changed:
+        with _search_lock:
+            entry = _search_results.get(query)
+            snap = None
+            if entry is not None:
+                entry["products"] = list(products)
+                entry["ts"] = time.time()
+                snap = dict(entry)
+        if snap is not None:
+            _save_cache(query, snap)
 
 
 def _run_search(query: str, is_refresh: bool) -> bool:
@@ -405,6 +447,8 @@ def _run_search(query: str, is_refresh: bool) -> bool:
         cached_entry = {**_search_results[query], "ts": time.time()}
 
     _save_cache(query, cached_entry)
+    # Externe Produktbilder dauerhaft cachen (begrenzt), damit Treffer schnell laden
+    threading.Thread(target=_cache_search_images, args=(query, all_products), daemon=True).start()
     # Verdrängte Suche fortsetzen (gedrosselt), zuletzt begonnene zuerst
     with _search_lock:
         while _suspended:

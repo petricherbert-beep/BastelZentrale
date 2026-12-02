@@ -88,6 +88,33 @@ def _get_storage():
     return get_client()
 
 
+def cache_image_url(url: str) -> str | None:
+    """Lädt ein externes Bild, cacht es dauerhaft im Storage und gibt die öffentliche URL zurück.
+
+    Bereits gecachte (Storage-)URLs werden unverändert zurückgegeben.
+    """
+    if not url or "/storage/v1/object/public/" in url:
+        return url or None
+    try:
+        ir = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
+        if ir.status_code != 200:
+            return None
+        resized = _resize(ir.content)
+        if not resized:
+            return None
+        import uuid
+        filename = f"search-{uuid.uuid4().hex}.jpg"
+        client = _get_storage()
+        if client is None:
+            return None
+        client.storage.from_(BUCKET).upload(
+            filename, resized, {"content-type": "image/jpeg", "upsert": "true"}
+        )
+        return _public_url(filename)
+    except Exception:
+        return None
+
+
 def process_item(item: dict[str, Any]) -> bool:
     img_url = _resolve_image_url(item)
     if not img_url:

@@ -190,6 +190,21 @@ def export_pdf() -> FileResponse:
     except Exception as exc:  # noqa: BLE001
         logger.exception("Budget-Prüfung fehlgeschlagen: %s", exc)
 
+    # Preise aktualisieren; Export sperren, wenn ein Preis fehlt
+    try:
+        from routers.cart import refresh_prices
+        _rp = refresh_prices()
+        if _rp.get("missing"):
+            return JSONResponse(
+                {
+                    "error": "Preis konnte nicht ermittelt werden – Export gesperrt.",
+                    "missing": _rp["missing"],
+                },
+                status_code=400,
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Preis-Refresh vor Export fehlgeschlagen: %s", exc)
+
     try:
         sync_to_master()
     except Exception as exc:  # noqa: BLE001
