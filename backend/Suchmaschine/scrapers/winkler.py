@@ -486,8 +486,10 @@ def parse_query(query: str) -> Dict[str, Any]:
 def build_search_terms(parsed: Dict) -> List[str]:
     """Baut Suchbegriff-Varianten für Fallbacks auf."""
     terms = []
-    original = parsed.get("normalized", "")
-    
+    # Original (mit Umlauten) verwenden – Winkler findet "sprühflasche" besser
+    # als die transliterierte Form "spruehflasche".
+    original = parsed.get("original") or parsed.get("normalized", "")
+
     if original:
         terms.append(original)
     
