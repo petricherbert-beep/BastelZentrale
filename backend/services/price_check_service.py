@@ -11,7 +11,9 @@ Sicherheitsregeln (laut Nutzer):
 from __future__ import annotations
 
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date
 from typing import Any
 
@@ -256,7 +258,7 @@ def _find_price(item: dict[str, Any]) -> tuple[float | None, str | None]:
 
 
 class PriceCheckService:
-    def run(self, limit: int = 100, all_items: bool = False, progress=None) -> dict[str, Any]:
+    def run(self, limit: int = 100, all_items: bool = False, progress=None, workers: int = 4) -> dict[str, Any]:
         t = table("master_items")
         if t is None:
             return {"success": False, "error": "Supabase nicht konfiguriert."}
@@ -277,12 +279,18 @@ class PriceCheckService:
         if progress:
             progress(0, total)
 
+        # Shop-Erreichbarkeit einmalig pro Lieferant (sequentiell, thread-sicher vorab)
+        for it in rows:
+            s = it.get("supplier", "")
+            if s not in shop_cache:
+                shop_cache[s] = _shop_reachable(s)
+
+        _lock = threading.Lock()
+
         def _check(it) -> str:
             """Prüft einen Artikel; Rückgabe: ok | not_found | error | deleted."""
             supplier = it.get("supplier", "")
-            if supplier not in shop_cache:
-                shop_cache[supplier] = _shop_reachable(supplier)
-            if not shop_cache[supplier]:
+            if not shop_cache.get(supplier, True):
                 t.update({"check_status": "error", "last_checked": "now()",
                           "price_updated_at": "now()"}).eq("id", it["id"]).execute()
                 return "error"
@@ -313,15 +321,20 @@ class PriceCheckService:
             t.update(update).eq("id", it["id"]).execute()
             return "ok"
 
-        # 1. Hauptdurchlauf (sequentiell)
-        for idx, it in enumerate(rows):
-            if progress:
-                progress(idx + 1, total)
-            res = _check(it)
-            checked += 1
-            if res == "deleted":
-                deleted += 1
-            time.sleep(0.3)
+        # 1. Hauptdurchlauf (parallel, workers konfigurierbar; Default 4 = schonend)
+        n_workers = max(1, min(int(workers), 16))
+        done = 0
+        with ThreadPoolExecutor(max_workers=n_workers) as ex:
+            futs = {ex.submit(_check, it): it for it in rows}
+            for fut in as_completed(futs):
+                res = fut.result()
+                with _lock:
+                    checked += 1
+                    done += 1
+                    if res == "deleted":
+                        deleted += 1
+                    if progress:
+                        progress(done, total)
 
         # 2. Retry-Durchlauf: noch nicht 'ok' (not_found/error) erneut versuchen
         #    (sequentiell, ein zweiter Versuch – fängt transiente Netzwerk-/Shop-Fehler)
@@ -341,4 +354,4 @@ class PriceCheckService:
             time.sleep(0.3)
 
         return {"success": True, "checked": checked, "deleted": deleted,
-                "retried": retried, "remaining": len(rows)}
+                "retried": retried, "remaining": len(rows), "workers": n_workers}

@@ -211,7 +211,8 @@ def _worker_loop() -> None:
                     _stats["pc_current"] = 0
                     _stats["pc_total"] = 0
                 res = svc.run(limit=int(job.get("limit", 100)),
-                              all_items=bool(job.get("all", False)), progress=_prog)
+                              all_items=bool(job.get("all", False)), progress=_prog,
+                              workers=int(job.get("workers", 4)))
                 with _lock:
                     _stats["price_checks"] += res.get("checked", 0)
                     _stats["deleted"] += res.get("deleted", 0)
