@@ -332,10 +332,6 @@ class PriceCheckService:
                 if new_pack and new_pack > 1 and f"{new_pack} Stück" != (it.get("pack_size") or ""):
                     update["pack_size"] = f"{new_pack} Stück"
             t.update(update).eq("id", it["id"]).execute()
-            price_log.log_article(run_id, supplier, art, url, method, "ok",
-                                  price_found=price, price_old=old_price,
-                                  price_new=price, article_on_page=art,
-                                  article_match=True, duration_ms=dur)
             return "ok"
 
         # 1. Hauptdurchlauf (parallel, workers konfigurierbar; Default 4 = schonend)

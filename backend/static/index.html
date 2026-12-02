@@ -1096,13 +1096,13 @@ async function loadSettings(){
     const lrefresh=node("button","","Aktualisieren");lrefresh.type="button";lrefresh.style.cssText="height:34px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
     lhead.append(lrefresh);
     lcard.append(lhead);
-    const lnote=node("div","status","Letzte Prüf-Läufe und Artikel-Logs (Aufbewahrung 30 Tage).");lnote.style.cssText="margin-top:6px;font-size:.78rem";
+    const lnote=node("div","status","Letzte Prüf-Läufe + Problem-Artikel (nicht gefunden / Fehler / gelöscht), Aufbewahrung 30 Tage.");lnote.style.cssText="margin-top:6px;font-size:.78rem";
     lcard.append(lnote);
     const runsBox=node("div","");runsBox.style.cssText="margin-top:10px;display:flex;flex-direction:column;gap:6px";
     lcard.append(runsBox);
     const lfilter=node("div","");lfilter.style.cssText="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center";
     const fStatus=node("select","");fStatus.style.cssText="height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#fff";
-    [["","Alle Status"],["ok","ok (gefunden)"],["not_found","nicht gefunden"],["error","Fehler"],["deleted","gelöscht"]].forEach(([v,t])=>{const o=node("option","",t);o.value=v;fStatus.append(o);});
+    [["","Alle Status"],["not_found","nicht gefunden"],["error","Fehler"],["deleted","gelöscht"]].forEach(([v,t])=>{const o=node("option","",t);o.value=v;fStatus.append(o);});
     const fSupplier=node("select","");fSupplier.style.cssText="height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:#fff";
     [["","Alle Lieferanten"],["Boesner"],["Buttinette"],["VBS"],["Winkler"],["Opitec"],["Irseer"],["IKV"]].forEach(([v])=>{const o=node("option","",v||"Alle Lieferanten");o.value=v;fSupplier.append(o);});
     lfilter.append(fStatus,fSupplier);
