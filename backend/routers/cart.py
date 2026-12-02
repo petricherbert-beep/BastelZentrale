@@ -160,12 +160,20 @@ def alternatives(key: str = "", query: str = "") -> dict[str, Any]:
             q = str(p.get("title") or p.get("article_number") or "").strip()
     if not q:
         return {"items": []}
+    # Schnell: lokale Gesamtliste + bereits gecachte Suchergebnisse
+    out: list[dict[str, Any]] = []
     try:
-        from services.search_service import SearchService
-        products = SearchService().search(q)
-    except Exception as exc:  # noqa: BLE001
-        return {"items": [], "error": str(exc)}
-    out = [p for p in products if p.get("price")][:5]
+        from routers.search import _search_master
+        out = _search_master(q, limit=5)
+    except Exception:  # noqa: BLE001
+        out = []
+    if not out:
+        try:
+            import worker
+            r = worker.get_search_result(q)
+            out = [p for p in (r.get("products") or []) if p.get("price")][:5]
+        except Exception:  # noqa: BLE001
+            out = []
     return {"items": out, "query": q}
 
 
