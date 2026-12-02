@@ -85,6 +85,7 @@ def _pick_cache_path() -> Path:
 
 _CACHE_PATH = _pick_cache_path()
 _CACHE_MAX = 200  # Obergrenze (älteste werden verdrängt); Einträge selbst dauerhaft
+_CACHE_FRESH_SECONDS = 300  # Cache jünger -> kein Hintergrund-Refresh
 _cache_lock = threading.RLock()
 
 
@@ -451,6 +452,11 @@ def enqueue_search(query: str) -> dict[str, Any]:
         # Aus persistentem Cache bedienen (sofort sichtbar) + im Hintergrund aktualisieren
         cached = _cache_get(query)
         _search_mode[query] = "active"
+        # Frischer Cache (<5 Min) -> kein Refresh nötig (spart Shop-Läufe)
+        if cached is not None and cached.get("done") and time.time() - float(cached.get("ts") or 0) < _CACHE_FRESH_SECONDS:
+            _search_results[query] = {**{k: v for k, v in cached.items() if k != "ts"}, "refreshing": False}
+            return {"success": True, "query": query, "pending": _search_queue.qsize(),
+                    "cached": True, "fresh": True}
         _search_pending.add(query)
         _search_enqueued_at[query] = now
         if cached is not None:
