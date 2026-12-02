@@ -141,6 +141,35 @@ _prune_lock = threading.Lock()
 _last_prune = 0.0
 
 
+def _prune_search_images(max_age_days: int = 14) -> None:
+    """Löscht alte, gecachte Such-Bilder aus dem Storage (begrenzt pro Lauf)."""
+    try:
+        import datetime
+        from services.image_service import _get_storage, BUCKET
+        client = _get_storage()
+        if client is None:
+            return
+        b = client.storage.from_(BUCKET)
+        cutoff = (datetime.datetime.now(datetime.timezone.utc)
+                  - datetime.timedelta(days=max_age_days)).isoformat()
+        removed = 0
+        for _ in range(10):  # max. 10 Seiten à 200
+            objs = b.list("", {"search": "search-", "limit": 200})
+            if not objs:
+                break
+            old = [o.get("name") for o in objs
+                   if str(o.get("created_at") or o.get("updated_at") or "") < cutoff]
+            if old:
+                b.remove(old)
+                removed += len(old)
+            if len(objs) < 200:
+                break
+        if removed:
+            logger.info("Such-Bilder aufgeräumt: %d", removed)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Such-Bilder-Pruning fehlgeschlagen: %s", exc)
+
+
 def _prune_old_cache(max_age_days: int = 30) -> None:
     """Löscht Cache-Einträge älter als max_age_days (höchstens 1×/Stunde)."""
     global _last_prune
@@ -159,6 +188,7 @@ def _prune_old_cache(max_age_days: int = 30) -> None:
     except Exception as exc:  # noqa: BLE001
         logger.exception("Such-Cache-Prunung fehlgeschlagen: %s", exc)
         pass
+    _prune_search_images()
 
 
 def _cache_get(query: str) -> dict[str, Any] | None:
