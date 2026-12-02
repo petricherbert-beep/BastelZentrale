@@ -94,38 +94,44 @@ def _start_scheduler() -> None:
     def _loop() -> None:
         last_update: datetime.date | None = None
         last_search: datetime.date | None = None
+        last_minute: str | None = None
+        last_cfg_ts = 0.0
         while True:
             now = datetime.datetime.now()
-            wd = now.weekday()  # 0=Mo … 6=So
             hhmm = now.strftime("%H:%M")
-            cfg = _read_cfg()
+            # Konfig nur bei Minutenwechsel lesen (oder alle 5 Min) -> spart Supabase-Reads
+            if hhmm != last_minute or time.time() - last_cfg_ts > 300:
+                last_minute = hhmm
+                last_cfg_ts = time.time()
+                cfg = _read_cfg()
+                wd = now.weekday()  # 0=Mo … 6=So
 
-            sch = cfg.get("schedule") or {}
-            if (sch.get("enabled") and sch.get("time") == hhmm
-                    and last_update != now.date()):
-                # Pro Wochentag (0=Mo … 6=So) individuell: ["price","images"]
-                tasks = (sch.get("days") or {}).get(str(wd)) or []
-                if tasks:
-                    _run_update(tasks)
-                    last_update = now.date()
+                sch = cfg.get("schedule") or {}
+                if (sch.get("enabled") and sch.get("time") == hhmm
+                        and last_update != now.date()):
+                    # Pro Wochentag (0=Mo … 6=So) individuell: ["price","images"]
+                    tasks = (sch.get("days") or {}).get(str(wd)) or []
+                    if tasks:
+                        _run_update(tasks)
+                        last_update = now.date()
 
-            sa = cfg.get("search_automation") or {}
-            if (sa.get("enabled") and sa.get("time") == hhmm
-                    and wd in (sa.get("weekdays") or []) and last_search != now.date()):
-                # Begriffe aus dem Suchprotokoll (bereinigt, keine Duplikate)
-                terms: list[str] = []
-                try:
-                    from services.search_log import list_queries
-                    terms = [q.get("query") for q in list_queries(2000) if q.get("query")]
-                except Exception as exc:  # noqa: BLE001
-                    logger.exception("Suchlog-Abfrage für Automation fehlgeschlagen: %s", exc)
-                    terms = []
-                if terms:
-                    import worker
-                    threading.Thread(
-                        target=worker.run_automation_search, args=(terms,), daemon=True
-                    ).start()
-                last_search = now.date()
+                sa = cfg.get("search_automation") or {}
+                if (sa.get("enabled") and sa.get("time") == hhmm
+                        and wd in (sa.get("weekdays") or []) and last_search != now.date()):
+                    # Begriffe aus dem Suchprotokoll (bereinigt, keine Duplikate)
+                    terms: list[str] = []
+                    try:
+                        from services.search_log import list_queries
+                        terms = [q.get("query") for q in list_queries(2000) if q.get("query")]
+                    except Exception as exc:  # noqa: BLE001
+                        logger.exception("Suchlog-Abfrage für Automation fehlgeschlagen: %s", exc)
+                        terms = []
+                    if terms:
+                        import worker
+                        threading.Thread(
+                            target=worker.run_automation_search, args=(terms,), daemon=True
+                        ).start()
+                    last_search = now.date()
 
             time.sleep(20)
 
