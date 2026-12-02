@@ -305,7 +305,9 @@ def _run_search(query: str, is_refresh: bool) -> bool:
 
     with _search_lock:
         _current_query = query
-        prev = _search_results.get(query, {})
+        # Refresh: nicht auf alten Ergebnissen aufsetzen (alle Shops neu suchen),
+        # sonst überspringt Resume alle bereits "fertigen" Shops und nichts ändert sich.
+        prev = {} if is_refresh else _search_results.get(query, {})
     all_products: list[dict[str, Any]] = list(prev.get("products", [])) if prev else []
     shops_done: list[str] = list(prev.get("shops_done", [])) if prev else []
     done_set = set(shops_done)
