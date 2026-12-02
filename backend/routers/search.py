@@ -52,9 +52,10 @@ def _norm(s: str) -> str:
 
 
 def _word_re(w: str) -> re.Pattern:
-    """Wort-Treffer: ab 4 Zeichen auch als Präfix (Sprühflasche -> Sprühflaschen)."""
+    """Wort-Treffer: ab 4 Zeichen auch innerhalb eines Wortes
+    (lack -> Klarlack, kleber -> Sekundenkleber). Kurze Wörter (<=3) nur exakt."""
     if len(w) >= 4:
-        return re.compile(r"\b" + re.escape(w))
+        return re.compile(r"\b\w*" + re.escape(w) + r"\w*\b")
     return re.compile(r"\b" + re.escape(w) + r"\b")
 
 
