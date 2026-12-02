@@ -153,11 +153,15 @@ def alternatives(key: str = "", query: str = "") -> dict[str, Any]:
     if t is None:
         raise HTTPException(501, "Supabase nicht konfiguriert")
     q = (query or "").strip()
-    if not q and key:
+    orig_art, orig_shop = "", ""
+    if key:
         rows = t.select("*").eq("cart_key", key).eq("user_id", SYS_USER).execute().data or []
         if rows:
             p = rows[0].get("product") or {}
-            q = str(p.get("title") or p.get("article_number") or "").strip()
+            orig_art = str(p.get("article_number") or "").strip().lower()
+            orig_shop = str(p.get("shop") or "").strip().lower()
+            if not q:
+                q = str(p.get("title") or p.get("article_number") or "").strip()
     if not q:
         return {"items": []}
     # Schnell: lokale Gesamtliste + bereits gecachte Suchergebnisse
@@ -174,7 +178,11 @@ def alternatives(key: str = "", query: str = "") -> dict[str, Any]:
             out = [p for p in (r.get("products") or []) if p.get("price")][:5]
         except Exception:  # noqa: BLE001
             out = []
-    return {"items": out, "query": q}
+    # Original-Artikel nicht erneut anbieten
+    out = [p for p in out
+           if not (orig_art and str(p.get("article_number") or "").strip().lower() == orig_art
+                   and str(p.get("shop") or "").strip().lower() == orig_shop)]
+    return {"items": out[:5], "query": q}
 
 
 def sync_to_master() -> dict[str, int]:
