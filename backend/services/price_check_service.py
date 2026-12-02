@@ -375,7 +375,7 @@ class PriceCheckService:
 
         # 3. Lauf-Zusammenfassung + Aufräumen alter Logs
         price_log.log_run(run_id, "all" if all_items else "open",
-                          len(rows), checked - deleted, not_found, 0, deleted,
+                          len(rows), max(0, checked - deleted - not_found), not_found, 0, deleted,
                           retried, n_workers, int((time.perf_counter() - run_start) * 1000))
         price_log.prune()
 
