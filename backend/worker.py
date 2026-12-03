@@ -20,6 +20,7 @@ import queue
 import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -280,7 +281,24 @@ def enqueue(job: dict[str, Any]) -> dict[str, Any]:
     return {"success": True, "queued": job, "pending": _queue.qsize()}
 
 
-def run_automation_search(terms: list[str]) -> dict[str, Any]:
+def _log_search_run(run_id: str, mode: str, terms: list[dict[str, Any]],
+                    shops: dict[str, int], total: int, duration_ms: int,
+                    error: str | None = None) -> None:
+    try:
+        from db import table
+        t = table("search_runs")
+        if t is None:
+            return
+        t.insert({
+            "user_id": "00000000-0000-0000-0000-000000000001",
+            "run_id": run_id, "mode": mode, "terms": terms, "shops": shops,
+            "total_products": total, "duration_ms": duration_ms, "error": error,
+        }).execute()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Such-Run-Log fehlgeschlagen: %s", exc)
+
+
+def run_automation_search(terms: list[str], mode: str = "automation") -> dict[str, Any]:
     """Führt mehrere Suchen nacheinander aus (alle Shops) und füllt den Cache.
 
     Läuft sequenziell, damit ein Begriff nach dem anderen durchsucht wird.
@@ -295,8 +313,13 @@ def run_automation_search(terms: list[str]) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         logger.exception("Shop-Namen laden fehlgeschlagen: %s", exc)
         shop_names = []
+    run_id = str(uuid.uuid4())
+    t0 = time.time()
     done: list[str] = []
     failed: list[str] = []
+    term_stats: list[dict[str, Any]] = []
+    shops_agg: dict[str, int] = {}
+    total_products = 0
     for term in terms:
         try:
             products = svc.search(term)
@@ -304,6 +327,15 @@ def run_automation_search(terms: list[str]) -> dict[str, Any]:
             logger.exception("Automation-Suche fehlgeschlagen für Begriff %r: %s", term, exc)
             failed.append(term)
             continue
+        shops: dict[str, int] = {}
+        for p in products:
+            s = str(p.get("shop") or "")
+            if not s:
+                continue
+            shops[s] = shops.get(s, 0) + 1
+            shops_agg[s] = shops_agg.get(s, 0) + 1
+        term_stats.append({"query": term, "products": len(products), "shops": shops})
+        total_products += len(products)
         entry = {
             "products": products, "done": True, "refreshing": False,
             "shops_done": list(shop_names), "shops_total": len(shop_names),
@@ -314,6 +346,8 @@ def run_automation_search(terms: list[str]) -> dict[str, Any]:
         _save_cache(term, entry)
         threading.Thread(target=_cache_search_images, args=(term, products), daemon=True).start()
         done.append(term)
+    _log_search_run(run_id, mode, term_stats, shops_agg, total_products,
+                    int((time.time() - t0) * 1000), None if not failed else "; ".join(failed))
     return {"success": True, "done": done, "failed": failed}
 
 
