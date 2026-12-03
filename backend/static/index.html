@@ -267,7 +267,8 @@ function markImgBroken(img,box){box.classList.add("broken");img.style.opacity=".
 function setStatus(t,e){statusNode.textContent=t;statusNode.classList.toggle("error",!!e);}
 async function req(url,opt){const c=Object.assign({},opt||{});if(c.body&&typeof c.body!=="string"){c.body=JSON.stringify(c.body);c.headers=Object.assign({},c.headers||{},{"Content-Type":"application/json"});}const r=await fetch(url,c);if(!r.ok){if(r.status===401){showAuth();throw new Error("Nicht angemeldet");}let m=`HTTP ${r.status}`;try{const d=await r.json();m=d.error||m;}catch{}throw new Error(m);}if(r.status===204)return null;return r.json();}
 function showAuth(){const o=$("auth-overlay");if(o)o.style.display="flex";setTimeout(()=>$("auth-password")?.focus(),50);}
-async function checkAuth(){try{const s=await req("/api/auth/status");if(s.protected&&!s.authed)showAuth();}catch{}}
+let _authProtected=false;
+async function checkAuth(){try{const s=await req("/api/auth/status");_authProtected=!!s.protected;if(s.protected&&!s.authed)showAuth();}catch{}}
 $("auth-login").onclick=async()=>{const p=$("auth-password").value;try{const r=await req("/api/auth/login",{method:"POST",body:{password:p}});if(r.ok){location.reload();}else{$("auth-error").textContent=r.error||"Falsches Passwort";}}catch(e){$("auth-error").textContent=e.message;}};
 $("auth-password").onkeydown=(e)=>{if(e.key==="Enter")$("auth-login").click();};
 checkAuth();
@@ -887,9 +888,11 @@ $("master-check-btn").onclick=async()=>{
   }catch(e){$("master-status").textContent="Fehler: "+e.message;btn.disabled=false;btn.textContent="Preis-Prüfung";}
 };
 $("master-xlsx-btn").onclick=()=>{ window.location.href="/api/master-items/export.xlsx"; };
+let _pinSet=false;
 async function openSettings(){
   if(sessionStorage.getItem("settings_unlocked")==="1"){loadSettings();return;}
   const st=await req("/api/settings/pin/status").catch(()=>({set:false}));
+  _pinSet=!!st.set;
   if(!st.set){
     const p1=prompt("Neue PIN für die Einstellungen festlegen (min. 4 Zeichen):");
     if(p1===null)return;
@@ -900,6 +903,7 @@ async function openSettings(){
     try{const r=await req("/api/settings/pin",{method:"POST",body:{pin:p1.trim()}});if(!r.success){alert("Fehler: "+(r.error||"unbekannt"));return;}}
     catch(e){alert("Fehler: "+e.message);return;}
     sessionStorage.setItem("settings_unlocked","1");
+    _pinSet=true;
     loadSettings();return;
   }
   for(let i=0;i<3;i++){
@@ -1297,16 +1301,16 @@ async function loadSettings(){
     const pChange=node("button","","PIN ändern");pChange.type="button";pChange.style.cssText="height:36px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
     const pRemove=node("button","","PIN entfernen");pRemove.type="button";pRemove.style.cssText="height:36px;padding:0 16px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-weight:700;font-size:.8rem";
     prow.append(pChange,pRemove);pcard.append(prow);
-    pChange.onclick=async()=>{
-      const st=await req("/api/settings/pin/status").catch(()=>({set:false}));
-      const cur=st.set?prompt("Aktueller PIN:"):null;
+    pChange.onclick=()=>{
+      const cur=_pinSet?prompt("Aktueller PIN:"):null;
       if(cur===null)return;
       const p1=prompt("Neue PIN (min. 4 Zeichen):");if(p1===null)return;
       const p2=prompt("Neue PIN wiederholen:");if(p2===null)return;
       if(p1.trim().length<4){alert("PIN zu kurz (min. 4 Zeichen).");return;}
       if(p1.trim()!==p2.trim()){alert("Die PINs stimmen nicht überein.");return;}
-      try{const r=await req("/api/settings/pin",{method:"POST",body:{pin:p1.trim(),current:cur}});$("settings-status").textContent=r.success?"PIN geändert.":"Fehler: "+(r.error||"unbekannt");}
-      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+      req("/api/settings/pin",{method:"POST",body:{pin:p1.trim(),current:cur}})
+        .then(r=>{$("settings-status").textContent=r.success?"PIN geändert.":("Fehler: "+(r.error||"unbekannt"));if(r.success)_pinSet=true;})
+        .catch(e=>{$("settings-status").textContent="Fehler: "+e.message;});
     };
     pRemove.onclick=async()=>{
       const cur=prompt("Aktueller PIN zum Entfernen:");if(cur===null)return;
@@ -1376,16 +1380,16 @@ async function loadSettings(){
     const aRemove=node("button","","Passwort entfernen");aRemove.type="button";aRemove.style.cssText="height:36px;padding:0 16px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-weight:700;font-size:.8rem";
     const aLogout=node("button","","Abmelden");aLogout.type="button";aLogout.style.cssText="height:36px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
     arow.append(aChange,aRemove,aLogout);acard.append(arow);
-    aChange.onclick=async()=>{
-      const st=await req("/api/auth/status").catch(()=>({protected:false}));
-      const cur=st.protected?prompt("Aktuelles Passwort:"):null;
+    aChange.onclick=()=>{
+      const cur=_authProtected?prompt("Aktuelles Passwort:"):null;
       if(cur===null)return;
       const p1=prompt("Neues Passwort (min. 4 Zeichen):");if(p1===null)return;
       const p2=prompt("Neues Passwort wiederholen:");if(p2===null)return;
       if(p1.trim().length<4){alert("Passwort zu kurz (min. 4 Zeichen).");return;}
       if(p1.trim()!==p2.trim()){alert("Die Passwörter stimmen nicht überein.");return;}
-      try{const r=await req("/api/auth/password",{method:"POST",body:{password:p1.trim(),current:cur}});$("settings-status").textContent=r.success?"Passwort geändert.":"Fehler: "+(r.error||"unbekannt");}
-      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+      req("/api/auth/password",{method:"POST",body:{password:p1.trim(),current:cur}})
+        .then(r=>{$("settings-status").textContent=r.success?"Passwort geändert.":("Fehler: "+(r.error||"unbekannt"));if(r.success)_authProtected=true;})
+        .catch(e=>{$("settings-status").textContent="Fehler: "+e.message;});
     };
     aRemove.onclick=async()=>{
       const cur=prompt("Aktuelles Passwort zum Entfernen:");if(cur===null)return;
