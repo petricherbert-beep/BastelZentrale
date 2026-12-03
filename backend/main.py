@@ -105,12 +105,14 @@ def _start_scheduler() -> None:
             worker.enqueue({"kind": "images_all", "max_batches": 30, "batch": 50})
 
     def _loop() -> None:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("Europe/Berlin")  # Zeiten in der App sind Ortszeit
         last_update: datetime.date | None = None
         last_search: datetime.date | None = None
         last_minute: str | None = None
         last_cfg_ts = 0.0
         while True:
-            now = datetime.datetime.now()
+            now = datetime.datetime.now(tz)
             hhmm = now.strftime("%H:%M")
             # Konfig nur bei Minutenwechsel lesen (oder alle 5 Min) -> spart Supabase-Reads
             if hhmm != last_minute or time.time() - last_cfg_ts > 300:
