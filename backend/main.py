@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 import config
 from db import get_client
-from routers import cart, search, suppliers, inventory, master, images, jobs, optimize, settings, logs
+from routers import cart, search, suppliers, inventory, master, images, jobs, optimize, settings, logs, auth
 
 app = FastAPI(title="BastelZentrale API", version="0.1.0")
 
@@ -34,6 +34,19 @@ app.include_router(jobs.router)
 app.include_router(optimize.router)
 app.include_router(settings.router)
 app.include_router(logs.router)
+app.include_router(auth.router)
+
+
+@app.middleware("http")
+async def _auth_middleware(request, call_next):
+    """Schützt alle /api-Endpunkte, sobald ein App-Passwort gesetzt ist."""
+    path = request.url.path
+    if path.startswith("/api/auth") or path == "/health" or not path.startswith("/api/"):
+        return await call_next(request)
+    from routers.auth import is_protected, is_authed
+    if is_protected() and not is_authed(request):
+        return JSONResponse({"error": "Nicht angemeldet."}, status_code=401)
+    return await call_next(request)
 
 
 @app.on_event("startup")

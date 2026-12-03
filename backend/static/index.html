@@ -235,9 +235,20 @@ button,input { font:inherit; }
       <div id="settings-log"></div>
       <div id="settings-pin"></div>
       <div id="settings-searchlog"></div>
+      <div id="settings-auth"></div>
     </div>
   </section>
 </main>
+
+<div id="auth-overlay" class="modal-overlay" style="display:none">
+  <div class="modal" style="max-width:360px">
+    <h3>Anmeldung</h3>
+    <p class="status">Bitte Passwort eingeben.</p>
+    <input id="auth-password" type="password" placeholder="Passwort" style="width:100%;height:40px;margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:0 12px;font:inherit">
+    <button id="auth-login" style="margin-top:12px;width:100%;height:40px;border:0;border-radius:8px;background:var(--accent,#2563eb);color:#fff;font-weight:700;cursor:pointer">Anmelden</button>
+    <div id="auth-error" class="status" style="margin-top:8px;color:#dc2626"></div>
+  </div>
+</div>
 
 <script>
 (() => {
@@ -254,7 +265,12 @@ const fmtDate = ts => { if(!ts) return ""; const d=new Date(ts); if(isNaN(d)) re
 function node(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;}
 function markImgBroken(img,box){box.classList.add("broken");img.style.opacity=".25";img.onerror=null;}
 function setStatus(t,e){statusNode.textContent=t;statusNode.classList.toggle("error",!!e);}
-async function req(url,opt){const c=Object.assign({},opt||{});if(c.body&&typeof c.body!=="string"){c.body=JSON.stringify(c.body);c.headers=Object.assign({},c.headers||{},{"Content-Type":"application/json"});}const r=await fetch(url,c);if(!r.ok){let m=`HTTP ${r.status}`;try{const d=await r.json();m=d.error||m;}catch{}throw new Error(m);}if(r.status===204)return null;return r.json();}
+async function req(url,opt){const c=Object.assign({},opt||{});if(c.body&&typeof c.body!=="string"){c.body=JSON.stringify(c.body);c.headers=Object.assign({},c.headers||{},{"Content-Type":"application/json"});}const r=await fetch(url,c);if(!r.ok){if(r.status===401){showAuth();throw new Error("Nicht angemeldet");}let m=`HTTP ${r.status}`;try{const d=await r.json();m=d.error||m;}catch{}throw new Error(m);}if(r.status===204)return null;return r.json();}
+function showAuth(){const o=$("auth-overlay");if(o)o.style.display="flex";setTimeout(()=>$("auth-password")?.focus(),50);}
+async function checkAuth(){try{const s=await req("/api/auth/status");if(s.protected&&!s.authed)showAuth();}catch{}}
+$("auth-login").onclick=async()=>{const p=$("auth-password").value;try{const r=await req("/api/auth/login",{method:"POST",body:{password:p}});if(r.ok){location.reload();}else{$("auth-error").textContent=r.error||"Falsches Passwort";}}catch(e){$("auth-error").textContent=e.message;}};
+$("auth-password").onkeydown=(e)=>{if(e.key==="Enter")$("auth-login").click();};
+checkAuth();
 
 function productCard(p,i){
   const card=node("article","product-card"), media=node("div","product-media");
@@ -1348,6 +1364,36 @@ async function loadSettings(){
       finally{supdate.disabled=false;supdate.textContent=o;}
     };
     await loadSearchRuns();
+
+    // ── Passwortschutz (App) ──
+    const abox=$("settings-auth");abox.replaceChildren();
+    const acard=node("div","");acard.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px";
+    acard.append(node("h3","","Passwortschutz"));
+    const anote=node("div","status","Die ganze App ist mit einem geteilten Passwort geschützt.");anote.style.cssText="margin-top:6px;font-size:.78rem";
+    acard.append(anote);
+    const arow=node("div","");arow.style.cssText="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px";
+    const aChange=node("button","","Passwort ändern");aChange.type="button";aChange.style.cssText="height:36px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
+    const aRemove=node("button","","Passwort entfernen");aRemove.type="button";aRemove.style.cssText="height:36px;padding:0 16px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-weight:700;font-size:.8rem";
+    const aLogout=node("button","","Abmelden");aLogout.type="button";aLogout.style.cssText="height:36px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
+    arow.append(aChange,aRemove,aLogout);acard.append(arow);
+    aChange.onclick=async()=>{
+      const st=await req("/api/auth/status").catch(()=>({protected:false}));
+      const cur=st.protected?prompt("Aktuelles Passwort:"):null;
+      if(cur===null)return;
+      const p1=prompt("Neues Passwort (min. 4 Zeichen):");if(p1===null)return;
+      const p2=prompt("Neues Passwort wiederholen:");if(p2===null)return;
+      if(p1.trim().length<4){alert("Passwort zu kurz (min. 4 Zeichen).");return;}
+      if(p1.trim()!==p2.trim()){alert("Die Passwörter stimmen nicht überein.");return;}
+      try{const r=await req("/api/auth/password",{method:"POST",body:{password:p1.trim(),current:cur}});$("settings-status").textContent=r.success?"Passwort geändert.":"Fehler: "+(r.error||"unbekannt");}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+    };
+    aRemove.onclick=async()=>{
+      const cur=prompt("Aktuelles Passwort zum Entfernen:");if(cur===null)return;
+      try{const r=await req("/api/auth/password",{method:"DELETE",body:{current:cur}});$("settings-status").textContent=r.success?"Passwort entfernt.":"Fehler: "+(r.error||"unbekannt");}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+    };
+    aLogout.onclick=async()=>{try{await req("/api/auth/logout",{method:"POST"});}catch{}location.reload();};
+    abox.append(acard);
 
     clbox.append(clcard);
   }catch(e){$("settings-status").textContent="Fehler: "+e.message;}
