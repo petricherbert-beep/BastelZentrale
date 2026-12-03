@@ -739,10 +739,12 @@ async function clearCart() {
 
 let _searchPoll=null, currentQuery="";
 let searchAbortController = null;
+const searchSuggestions = $("search-suggestions");
+const searchDatalist = $("search-datalist");
 searchForm.onsubmit=async e=>{
   e.preventDefault();
   const q=searchInput.value.trim();if(!q)return;
-  searchSuggestions.classList.remove("open");
+  if(searchSuggestions) searchSuggestions.classList.remove("open");
   currentQuery=q;
   if(_searchPoll){clearTimeout(_searchPoll);_searchPoll=null;}
   if(searchAbortController) searchAbortController.abort();
@@ -793,6 +795,67 @@ searchForm.onsubmit=async e=>{
   }
   finally{searchButton.disabled=false;searchButton.textContent="Suchen";}
 };
+/* ===== TYPEAHEAD / SUGGESTIONS ===== */
+let suggestedQueries = [];
+async function loadSearchSuggestions() {
+  try {
+    const [logRes, masterRes] = await Promise.all([
+      req("/api/search-log?limit=50"),
+      req("/api/master-items?limit=200")
+    ]);
+    const logQueries = (logRes.queries || []).map(q => q.query).filter(Boolean);
+    const masterTitles = (masterRes.items || []).map(it => it.own_name || it.title).filter(Boolean);
+    suggestedQueries = [...new Set([...logQueries, ...masterTitles])].slice(0, 100);
+    if (searchDatalist) {
+      searchDatalist.replaceChildren(...suggestedQueries.map(q => { const o = document.createElement("option"); o.value = q; return o; }));
+    }
+  } catch (e) { console.error("loadSearchSuggestions:", e); }
+}
+loadSearchSuggestions();
+
+function showSuggestions(filter = "") {
+  if (!searchSuggestions) return;
+  const val = (filter || "").trim().toLowerCase();
+  const matches = val ? suggestedQueries.filter(q => q.toLowerCase().includes(val)).slice(0, 8) : suggestedQueries.slice(0, 8);
+  if (!matches.length) { searchSuggestions.classList.remove("open"); return; }
+  searchSuggestions.replaceChildren(...matches.map((q) => {
+    const el = document.createElement("div");
+    el.className = "search-suggestion";
+    el.setAttribute("role", "option");
+    el.innerHTML = `<span class="suggestion-icon">🔍</span><span class="suggestion-text">${q}</span>`;
+    el.onclick = () => { searchInput.value = q; searchSuggestions.classList.remove("open"); searchForm.requestSubmit(); };
+    return el;
+  }));
+  searchSuggestions.classList.add("open");
+}
+function hideSuggestions() { if (searchSuggestions) setTimeout(() => searchSuggestions.classList.remove("open"), 150); }
+
+if (searchInput) {
+  searchInput.addEventListener("input", () => {
+    clearTimeout(searchInput._debounceTimer);
+    searchInput._debounceTimer = setTimeout(() => showSuggestions(searchInput.value), 150);
+  });
+  searchInput.addEventListener("focus", () => showSuggestions(searchInput.value));
+  searchInput.addEventListener("blur", hideSuggestions);
+  searchInput.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { if (searchSuggestions) searchSuggestions.classList.remove("open"); searchInput.blur(); }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const items = searchSuggestions ? searchSuggestions.querySelectorAll(".search-suggestion") : [];
+      if (!items.length) return;
+      const highlighted = searchSuggestions.querySelector(".search-suggestion.highlighted");
+      let idx = highlighted ? Array.from(items).indexOf(highlighted) : -1;
+      idx = e.key === "ArrowDown" ? Math.min(idx + 1, items.length - 1) : Math.max(idx - 1, 0);
+      items.forEach((it, i) => it.classList.toggle("highlighted", i === idx));
+      if (items[idx]) items[idx].scrollIntoView({ block: "nearest" });
+    }
+    if (e.key === "Enter") {
+      const highlighted = searchSuggestions ? searchSuggestions.querySelector(".search-suggestion.highlighted") : null;
+      if (highlighted) { searchInput.value = highlighted.querySelector(".suggestion-text").textContent; if (searchSuggestions) searchSuggestions.classList.remove("open"); }
+    }
+  });
+}
+
 clearCartButton.onclick=clearCart;
 $("optimize-cart").onclick=async()=>{
   const btn=$("optimize-cart");btn.disabled=true;btn.textContent="Optimiere …";
