@@ -1453,7 +1453,7 @@ async function loadSettings(){
     const ycard=node("div","");ycard.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px";
     const yhead=node("div","");yhead.style.cssText="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap";
     yhead.append(node("h3","","Zeitplan-Log"));
-    const yRefresh=node("button","","Aktualisieren");yRefresh.type="button";yRefresh.style.cssText="height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
+    const yRefresh=node("button","","Log aktualisieren");yRefresh.type="button";yRefresh.style.cssText="height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
     yhead.append(yRefresh);ycard.append(yhead);
     const ynote=node("div","status","Ausgeführte Zeitplan-Automatik (Preis-Update, Such-Automatik).");ynote.style.cssText="margin-top:6px;font-size:.78rem";
     ycard.append(ynote);

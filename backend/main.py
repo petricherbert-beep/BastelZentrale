@@ -109,21 +109,46 @@ def _start_scheduler() -> None:
             logger.exception("Scheduler-Konfig laden fehlgeschlagen: %s", exc)
             return {}
 
-    def _log_schedule(kind: str, scheduled_time, detail, status: str, error=None) -> None:
+    def _log_schedule(kind: str, scheduled_time, detail, status: str, error=None):
+        """Loggt einen Zeitplan-Auslöser; überspringt Duplikate derselben Minute."""
         try:
             import uuid
+            import datetime as _dt
             from db import table
             t = table("schedule_runs")
             if t is None:
-                return
+                return None
+            cutoff = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(minutes=10)).isoformat()
+            try:
+                dup = (t.select("id").eq("kind", kind)
+                       .eq("scheduled_time", scheduled_time)
+                       .gte("created_at", cutoff).limit(1).execute().data or [])
+                if dup:
+                    return None
+            except Exception:  # noqa: BLE001
+                pass
+            rid = str(uuid.uuid4())
             t.insert({
                 "user_id": "00000000-0000-0000-0000-000000000001",
-                "run_id": str(uuid.uuid4()), "kind": kind,
+                "run_id": rid, "kind": kind,
                 "scheduled_time": scheduled_time, "detail": detail,
                 "status": status, "error": error,
             }).execute()
+            return rid
         except Exception as exc:  # noqa: BLE001
             logger.debug("Zeitplan-Log fehlgeschlagen: %s", exc)
+            return None
+
+    def _finish_schedule(run_id, status: str = "done", error=None) -> None:
+        if not run_id:
+            return
+        try:
+            from db import table
+            t = table("schedule_runs")
+            if t is not None:
+                t.update({"status": status, "error": error}).eq("run_id", run_id).execute()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Zeitplan-Log-Abschluss fehlgeschlagen: %s", exc)
 
     def _run_update(tasks: list[str]) -> None:
         import worker
@@ -155,8 +180,10 @@ def _start_scheduler() -> None:
                     # Pro Wochentag (0=Mo … 6=So) individuell: ["price","images"]
                     tasks = (sch.get("days") or {}).get(str(wd)) or []
                     if tasks:
-                        _log_schedule("update", sch.get("time"), {"tasks": tasks}, "started")
-                        _run_update(tasks)
+                        _rid = _log_schedule("update", sch.get("time"), {"tasks": tasks}, "started")
+                        if _rid:
+                            _run_update(tasks)
+                            _finish_schedule(_rid, "done")
                         last_update = now.date()
 
                 sa = cfg.get("search_automation") or {}
@@ -172,10 +199,12 @@ def _start_scheduler() -> None:
                         terms = []
                     if terms:
                         import worker
-                        _log_schedule("search", sa.get("time"), {"terms": len(terms)}, "started")
-                        threading.Thread(
-                            target=worker.run_automation_search, args=(terms,), daemon=True
-                        ).start()
+                        _rid = _log_schedule("search", sa.get("time"), {"terms": len(terms)}, "started")
+                        if _rid:
+                            threading.Thread(
+                                target=worker.run_automation_search, args=(terms,), daemon=True
+                            ).start()
+                            _finish_schedule(_rid, "done")
                     last_search = now.date()
 
             time.sleep(20)
