@@ -1360,7 +1360,7 @@ async function loadSettings(){
     const shead=node("div","");shead.style.cssText="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap";
     shead.append(node("h3","","Such-Update"));
     const sbtns=node("div","");sbtns.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
-    const sRefresh=node("button","","Aktualisieren");sRefresh.type="button";sRefresh.style.cssText="height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
+    const sRefresh=node("button","","Log aktualisieren");sRefresh.type="button";sRefresh.style.cssText="height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
     const supdate=node("button","","Alle Suchbegriffe aktualisieren");supdate.type="button";supdate.style.cssText="height:34px;padding:0 14px;border:1px solid var(--accent,#2563eb);border-radius:8px;background:#fff;color:var(--accent,#2563eb);cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
     sbtns.append(sRefresh,supdate);shead.append(sbtns);scard.append(shead);
     const snote=node("div","status","Läufe mit Datum/Zeit, Begriffen und Treffern je Lieferant.");snote.style.cssText="margin-top:6px;font-size:.78rem";
