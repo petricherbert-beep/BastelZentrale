@@ -1298,8 +1298,33 @@ $("master-xlsx-btn").onclick=()=>{ window.location.href="/api/master-items/expor
 let _pinSet=false;
 async function openSettings(){
   if(sessionStorage.getItem("settings_unlocked")==="1"){loadSettings();return;}
+  // PIN-Status aus Cache (vermeidet Netzwerk-Verzögerung)
+  const cachedPin = sessionStorage.getItem("pin_set");
+  if (cachedPin !== null) {
+    _pinSet = cachedPin === "1";
+    if (!_pinSet) {
+      showInputModal({title:"PIN für Einstellungen festlegen",fields:[
+        {key:"p1",type:"password",placeholder:"PIN (min. 4 Zeichen)"},
+        {key:"p2",type:"password",placeholder:"PIN wiederholen"}],action:(v,err,close)=>{
+        if(v.p1.trim().length<4){err.textContent="PIN zu kurz (min. 4 Zeichen).";return;}
+        if(v.p1.trim()!==v.p2.trim()){err.textContent="Die PINs stimmen nicht überein.";return;}
+        req("/api/settings/pin",{method:"POST",body:{pin:v.p1.trim()}})
+          .then(r=>{if(!r.success){err.textContent="Fehler: "+(r.error||"unbekannt");return;}close();_pinSet=true;sessionStorage.setItem("settings_unlocked","1");sessionStorage.setItem("pin_set","1");loadSettings();})
+          .catch(e=>{err.textContent="Fehler: "+e.message;});
+      }});
+      return;
+    }
+    showInputModal({title:"Einstellungen entsperrt",fields:[{key:"pin",type:"password",placeholder:"PIN"}],action:(v,err,close)=>{
+      req("/api/settings/pin/verify",{method:"POST",body:{pin:v.pin}})
+        .then(r=>{if(r.ok){close();sessionStorage.setItem("settings_unlocked","1");loadSettings();}else{err.textContent="PIN falsch.";}})
+        .catch(e=>{err.textContent="Fehler: "+e.message;});
+    }});
+    return;
+  }
+  // Fallback: API-Call (erster Aufruf)
   const st=await req("/api/settings/pin/status").catch(()=>({set:false}));
   _pinSet=!!st.set;
+  sessionStorage.setItem("pin_set", _pinSet ? "1" : "0");
   if(!st.set){
     showInputModal({title:"PIN für Einstellungen festlegen",fields:[
       {key:"p1",type:"password",placeholder:"PIN (min. 4 Zeichen)"},
@@ -1722,14 +1747,14 @@ async function loadSettings(){
         if(v.p1.trim().length<4){err.textContent="PIN zu kurz (min. 4 Zeichen).";return;}
         if(v.p1.trim()!==v.p2.trim()){err.textContent="Die PINs stimmen nicht überein.";return;}
         req("/api/settings/pin",{method:"POST",body:{pin:v.p1.trim(),current:v.current||null}})
-          .then(r=>{close();$("settings-status").textContent=r.success?"PIN geändert.":("Fehler: "+(r.error||"unbekannt"));if(r.success)_pinSet=true;})
+          .then(r=>{close();$("settings-status").textContent=r.success?"PIN geändert.":("Fehler: "+(r.error||"unbekannt"));if(r.success){_pinSet=true;sessionStorage.setItem("pin_set","1");}})
           .catch(e=>{err.textContent="Fehler: "+e.message;});
       }});
     };
     pRemove.onclick=()=>{
       showInputModal({title:"PIN entfernen",fields:[{key:"current",type:"password",placeholder:"Aktueller PIN"}],action:(v,err,close)=>{
         req("/api/settings/pin",{method:"DELETE",body:{current:v.current||""}})
-          .then(r=>{close();$("settings-status").textContent=r.success?"PIN entfernt.":("Fehler: "+(r.error||"unbekannt"));if(r.success)_pinSet=false;})
+          .then(r=>{close();$("settings-status").textContent=r.success?"PIN entfernt.":("Fehler: "+(r.error||"unbekannt"));if(r.success){_pinSet=false;sessionStorage.setItem("pin_set","0");}})
           .catch(e=>{err.textContent="Fehler: "+e.message;});
       }});
     };
