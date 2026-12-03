@@ -251,7 +251,8 @@ def matches_acrylic_quantity_query(
             or "acrylic" in normalized_query
         )
     ):
-        return True
+        # Kein Acryl-Mengen-Query -> Produkt NICHT filtern
+        return False
 
     title = (
         normalized_title
