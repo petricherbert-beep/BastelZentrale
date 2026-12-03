@@ -281,6 +281,35 @@ def enqueue(job: dict[str, Any]) -> dict[str, Any]:
     return {"success": True, "queued": job, "pending": _queue.qsize()}
 
 
+def _start_search_run(run_id: str, mode: str, terms: list[str]) -> None:
+    try:
+        from db import table
+        t = table("search_runs")
+        if t is None:
+            return
+        t.insert({
+            "user_id": "00000000-0000-0000-0000-000000000001",
+            "run_id": run_id, "mode": mode,
+            "terms": [{"query": q, "products": 0, "shops": {}} for q in terms],
+            "shops": {}, "total_products": 0, "duration_ms": 0, "error": "running",
+        }).execute()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Such-Run-Start-Log fehlgeschlagen: %s", exc)
+
+
+def _finish_search_run(run_id: str, terms: list[dict[str, Any]], shops: dict[str, int],
+                       total: int, duration_ms: int, error: str | None) -> None:
+    try:
+        from db import table
+        t = table("search_runs")
+        if t is None:
+            return
+        t.update({"terms": terms, "shops": shops, "total_products": total,
+                  "duration_ms": duration_ms, "error": error}).eq("run_id", run_id).execute()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Such-Run-Ende-Log fehlgeschlagen: %s", exc)
+
+
 def _log_search_run(run_id: str, mode: str, terms: list[dict[str, Any]],
                     shops: dict[str, int], total: int, duration_ms: int,
                     error: str | None = None) -> None:
@@ -315,6 +344,7 @@ def run_automation_search(terms: list[str], mode: str = "automation") -> dict[st
         shop_names = []
     run_id = str(uuid.uuid4())
     t0 = time.time()
+    _start_search_run(run_id, mode, terms)
     done: list[str] = []
     failed: list[str] = []
     term_stats: list[dict[str, Any]] = []
@@ -346,8 +376,8 @@ def run_automation_search(terms: list[str], mode: str = "automation") -> dict[st
         _save_cache(term, entry)
         threading.Thread(target=_cache_search_images, args=(term, products), daemon=True).start()
         done.append(term)
-    _log_search_run(run_id, mode, term_stats, shops_agg, total_products,
-                    int((time.time() - t0) * 1000), None if not failed else "; ".join(failed))
+    _finish_search_run(run_id, term_stats, shops_agg, total_products,
+                       int((time.time() - t0) * 1000), None if not failed else "; ".join(failed))
     return {"success": True, "done": done, "failed": failed}
 
 

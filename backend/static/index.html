@@ -1358,8 +1358,10 @@ async function loadSettings(){
     const scard=node("div","");scard.style.cssText="border:1px solid var(--line);border-radius:12px;padding:14px";
     const shead=node("div","");shead.style.cssText="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap";
     shead.append(node("h3","","Such-Update"));
+    const sbtns=node("div","");sbtns.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
+    const sRefresh=node("button","","Aktualisieren");sRefresh.type="button";sRefresh.style.cssText="height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem";
     const supdate=node("button","","Alle Suchbegriffe aktualisieren");supdate.type="button";supdate.style.cssText="height:34px;padding:0 14px;border:1px solid var(--accent,#2563eb);border-radius:8px;background:#fff;color:var(--accent,#2563eb);cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
-    shead.append(supdate);scard.append(shead);
+    sbtns.append(sRefresh,supdate);shead.append(sbtns);scard.append(shead);
     const snote=node("div","status","Läufe mit Datum/Zeit, Begriffen und Treffern je Lieferant.");snote.style.cssText="margin-top:6px;font-size:.78rem";
     scard.append(snote);
     const sRuns=node("div","");sRuns.style.cssText="margin-top:10px;max-height:300px;overflow:auto";
@@ -1386,17 +1388,23 @@ async function loadSettings(){
           String(terms.length),
           String(shopSum),
           r.get("total_products"),
-          fmtDur(r.get("duration_ms")),
+          r.get("error")==="running"?"läuft …":fmtDur(r.get("duration_ms")),
         ];
         cells.forEach((v,i)=>{const td=node("td","",v===null||v===undefined?"—":String(v));td.style.cssText="padding:5px 8px;border-bottom:1px solid var(--line);"+(i===0?"white-space:nowrap":"");if(i===2)td.title=terms.map(t=>t.query||t).join(", ");if(i===3)td.title=Object.entries(shops).map(([k,v])=>k+": "+v).join(" · ");tr.append(td);});
         tb.append(tr);
       });
       tbl.append(tb);sRuns.append(tbl);
     };
+    let _sRunTimer=null;
     const loadSearchRuns=async()=>{
-      try{const d=await req("/api/logs/search?limit=50");renderSearchRuns(d.runs||[]);}
-      catch(e){sRuns.replaceChildren(node("div","empty","Fehler: "+e.message));}
+      try{
+        const d=await req("/api/logs/search?limit=50");
+        const runs=d.runs||[];
+        renderSearchRuns(runs);
+        if(runs.some(r=>r&&r.error==="running")){clearTimeout(_sRunTimer);_sRunTimer=setTimeout(loadSearchRuns,15000);}
+      }catch(e){sRuns.replaceChildren(node("div","empty","Fehler: "+e.message));}
     };
+    sRefresh.onclick=loadSearchRuns;
     supdate.onclick=async()=>{
       supdate.disabled=true;const o=supdate.textContent;supdate.textContent="Aktualisiere …";
       try{const d=await req("/api/logs/search-update",{method:"POST"});$("settings-status").textContent=d.success?`Aktualisierung läuft (${d.terms} Begriffe) …`:(d.error||"Fehler");setTimeout(loadSearchRuns,15000);}
