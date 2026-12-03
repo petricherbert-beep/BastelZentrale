@@ -327,7 +327,25 @@ def _log_search_run(run_id: str, mode: str, terms: list[dict[str, Any]],
         logger.debug("Such-Run-Log fehlgeschlagen: %s", exc)
 
 
+_auto_lock = threading.Lock()
+_auto_running = False
+
+
 def run_automation_search(terms: list[str], mode: str = "automation") -> dict[str, Any]:
+    """Führt Such-Update-Läufe aus; verhindert gleichzeitige Doppel-Läufe."""
+    global _auto_running
+    with _auto_lock:
+        if _auto_running:
+            return {"success": False, "error": "Läuft bereits.", "done": [], "failed": []}
+        _auto_running = True
+    try:
+        return _run_automation_search_impl(terms, mode)
+    finally:
+        with _auto_lock:
+            _auto_running = False
+
+
+def _run_automation_search_impl(terms: list[str], mode: str = "automation") -> dict[str, Any]:
     """Führt mehrere Suchen nacheinander aus (alle Shops) und füllt den Cache.
 
     Läuft sequenziell, damit ein Begriff nach dem anderen durchsucht wird.
