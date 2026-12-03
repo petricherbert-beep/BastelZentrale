@@ -1277,13 +1277,15 @@ async function loadSettings(){
     const statusColor=(s)=>({ok:"#16a34a",not_found:"#f59e0b",error:"#dc2626",deleted:"#dc2626"}[s]||"#64748b");
     const renderRuns=(runs)=>{
       runsBox.replaceChildren();
-      if(!runs.length){runsBox.append(node("div","empty","Noch keine Prüf-Läufe."));return;}
+      const list=Array.isArray(runs)?runs:[];
+      if(!list.length){runsBox.append(node("div","empty","Noch keine Prüf-Läufe."));return;}
       const tbl=node("table","");tbl.style.cssText="width:100%;border-collapse:collapse;font-size:.78rem";
       const hr=node("tr","");
       ["Zeit","Modus","Gesamt","ok","n. gef.","Fehler","Gelöscht","Retry","Dauer"].forEach(h=>{const th=node("th","",h);th.style.cssText="text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel,#fff)";hr.append(th);});
       const thead=node("thead","");thead.append(hr);tbl.append(thead);
       const tb=node("tbody","");
-      runs.forEach(r=>{
+      list.forEach(r=>{
+        if(!r||typeof r!=="object")return;
         const tr=node("tr","");
         const cells=[fmtDate(r.created_at)||"—",r.mode||"—",r.total,r.ok,r.not_found,r.error,r.deleted,r.retried,fmtDur(r.duration_ms)];
         cells.forEach((v,i)=>{const td=node("td","",v===null||v===undefined?"—":String(v));td.style.cssText="padding:5px 8px;border-bottom:1px solid var(--line);"+(i===0?"white-space:nowrap":"");tr.append(td);});
@@ -1365,13 +1367,15 @@ async function loadSettings(){
     sbox.append(scard);
     const renderSearchRuns=(runs)=>{
       sRuns.replaceChildren();
-      if(!runs.length){sRuns.append(node("div","empty","Noch keine Such-Update-Läufe."));return;}
+      const list=Array.isArray(runs)?runs:[];
+      if(!list.length){sRuns.append(node("div","empty","Noch keine Such-Update-Läufe."));return;}
       const tbl=node("table","");tbl.style.cssText="width:100%;border-collapse:collapse;font-size:.78rem";
       const hr=node("tr","");
       ["Zeit","Modus","Begriffe","Lieferanten","Produkte","Dauer"].forEach(h=>{const th=node("th","",h);th.style.cssText="text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel,#fff)";hr.append(th);});
       const thead=node("thead","");thead.append(hr);tbl.append(thead);
       const tb=node("tbody","");
-      runs.forEach(r=>{
+      list.forEach(r=>{
+        if(!r||typeof r.get!=="function")return;
         const tr=node("tr","");
         const terms=Array.isArray(r.get("terms"))?r.get("terms"):[];
         const shops=r.get("shops")||{};
