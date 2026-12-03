@@ -216,6 +216,14 @@ def clear_search_log() -> dict:
     return {"success": True, "removed": removed}
 
 
+@router.post("/search-log/dedupe")
+def dedupe_search_log() -> dict:
+    """Bereinigt doppelte Suchbegriffe (pro Begriff bleibt der neueste Eintrag)."""
+    from services.search_log import dedupe_queries
+    removed = dedupe_queries()
+    return {"success": True, "removed": removed}
+
+
 class RenameRequest(BaseModel):
     old: str
     new: str

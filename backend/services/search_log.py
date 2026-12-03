@@ -132,6 +132,57 @@ def list_queries(limit: int = 2000) -> list[dict[str, Any]]:
     return _aggregate(rows)
 
 
+def dedupe_queries() -> int:
+    """Entfernt doppelte Einträge; pro Suchbegriff bleibt der neueste.
+
+    Gibt die Anzahl der gelöschten Zeilen zurück.
+    """
+    removed = 0
+    t = _sb_table()
+    if t is not None:
+        try:
+            rows = t.select("id,query,ts").order("ts", desc=True).limit(100000).execute().data or []
+            seen: set[str] = set()
+            dup_ids: list[Any] = []
+            for r in rows:
+                q = (r.get("query") or "").strip()
+                if not q:
+                    continue
+                if q in seen:
+                    dup_ids.append(r.get("id"))
+                else:
+                    seen.add(q)
+            for did in dup_ids:
+                try:
+                    t.delete().eq("id", did).execute()
+                    removed += 1
+                except Exception as exc:  # noqa: BLE001
+                    _logger.exception("Such-Log-Dedupe (Supabase) fehlgeschlagen: %s", exc)
+        except Exception as exc:  # noqa: BLE001
+            _logger.exception("search_log Dedupe Abfrage fehlgeschlagen: %s", exc)
+    try:
+        with _lock:
+            rows = _file_rows()
+            seen_f: set[str] = set()
+            out: list[dict[str, Any]] = []
+            for r in rows:
+                q = (r.get("query") or "").strip()
+                if not q:
+                    continue
+                if q in seen_f:
+                    removed += 1
+                    continue
+                seen_f.add(q)
+                out.append(r)
+            _LOG_PATH.write_text(
+                "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in out),
+                encoding="utf-8",
+            )
+    except Exception as exc:  # noqa: BLE001
+        _logger.exception("Such-Log-Dedupe (Datei) fehlgeschlagen: %s", exc)
+    return removed
+
+
 def clear_queries() -> int:
     """Löscht alle protokollierten Suchbegriffe. Gibt Anzahl (Datei) zurück."""
     removed = 0

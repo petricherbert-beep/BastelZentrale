@@ -1077,10 +1077,11 @@ async function loadSettings(){
       finally{cc.disabled=false;cc.textContent="Such-Cache leeren";}
     };
     secSuche.append(cc);
-    const slhead=node("div","");slhead.style.cssText="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px";
-    slhead.append(node("span","status","","Protokollierte Suchanfragen – zum Bereinigen und für automatische Suchen."));
-    const slclear=node("button","","Bereinigen");slclear.type="button";slclear.style.cssText="height:34px;padding:0 14px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
-    slhead.append(slclear);
+    const slhead=node("div","");slhead.style.cssText="display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:10px;flex-wrap:wrap";
+    slhead.append(node("span","status","","Protokollierte Suchanfragen – Bereinigen entfernt Duplikate, Löschen leert alles."));
+    const slclear=node("button","","Bereinigen");slclear.type="button";slclear.style.cssText="height:34px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
+    const sldelete=node("button","","Löschen");sldelete.type="button";sldelete.style.cssText="height:34px;padding:0 14px;border:1px solid #dc2626;border-radius:8px;background:#fff;color:#b91c1c;cursor:pointer;font-weight:700;font-size:.8rem;white-space:nowrap";
+    slhead.append(slclear,sldelete);
     const slist=node("div","");slist.style.cssText="margin-top:10px;max-height:320px;overflow:auto";
     secSuche.append(slhead,slist);
     const renderSearchLog=(queries)=>{
@@ -1119,11 +1120,17 @@ async function loadSettings(){
       catch(e){slist.replaceChildren(node("div","empty","Fehler beim Laden: "+e.message));}
     };
     slclear.onclick=async()=>{
+      slclear.disabled=true;const o=slclear.textContent;slclear.textContent="Bereinige …";
+      try{const d=await req("/api/search-log/dedupe",{method:"POST"});$("settings-status").textContent=`Duplikate entfernt (${d.removed} Zeilen).`;await loadSearchLog();}
+      catch(e){$("settings-status").textContent="Fehler: "+e.message;}
+      finally{slclear.disabled=false;slclear.textContent=o;}
+    };
+    sldelete.onclick=async()=>{
       if(!confirm("Alle protokollierten Suchbegriffe wirklich löschen?"))return;
-      slclear.disabled=true;slclear.textContent="Leere …";
+      sldelete.disabled=true;const o=sldelete.textContent;sldelete.textContent="Leere …";
       try{const d=await req("/api/search-log",{method:"DELETE"});$("settings-status").textContent=`Suchbegriffe geleert (${d.removed} Einträge).`;renderSearchLog([]);}
       catch(e){$("settings-status").textContent="Fehler: "+e.message;}
-      finally{slclear.disabled=false;slclear.textContent="Bereinigen";}
+      finally{sldelete.disabled=false;sldelete.textContent=o;}
     };
     await loadSearchLog();
 
