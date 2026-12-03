@@ -97,6 +97,22 @@ def _start_scheduler() -> None:
             logger.exception("Scheduler-Konfig laden fehlgeschlagen: %s", exc)
             return {}
 
+    def _log_schedule(kind: str, scheduled_time, detail, status: str, error=None) -> None:
+        try:
+            import uuid
+            from db import table
+            t = table("schedule_runs")
+            if t is None:
+                return
+            t.insert({
+                "user_id": "00000000-0000-0000-0000-000000000001",
+                "run_id": str(uuid.uuid4()), "kind": kind,
+                "scheduled_time": scheduled_time, "detail": detail,
+                "status": status, "error": error,
+            }).execute()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Zeitplan-Log fehlgeschlagen: %s", exc)
+
     def _run_update(tasks: list[str]) -> None:
         import worker
         if "price_images" in tasks or "price" in tasks:
@@ -127,6 +143,7 @@ def _start_scheduler() -> None:
                     # Pro Wochentag (0=Mo … 6=So) individuell: ["price","images"]
                     tasks = (sch.get("days") or {}).get(str(wd)) or []
                     if tasks:
+                        _log_schedule("update", sch.get("time"), {"tasks": tasks}, "started")
                         _run_update(tasks)
                         last_update = now.date()
 
@@ -143,6 +160,7 @@ def _start_scheduler() -> None:
                         terms = []
                     if terms:
                         import worker
+                        _log_schedule("search", sa.get("time"), {"terms": len(terms)}, "started")
                         threading.Thread(
                             target=worker.run_automation_search, args=(terms,), daemon=True
                         ).start()

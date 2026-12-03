@@ -40,6 +40,16 @@ def search_runs(limit: int = Query(50, ge=1, le=500)) -> dict:
     return {"runs": rows}
 
 
+@router.get("/schedule")
+def schedule_runs(limit: int = Query(50, ge=1, le=500)) -> dict:
+    """Log der Zeitplan-Auslöser (Preis-Update / Such-Automatik)."""
+    t = table("schedule_runs")
+    if t is None:
+        return {"runs": []}
+    rows = t.select("*").order("created_at", desc=True).limit(limit).execute().data or []
+    return {"runs": rows}
+
+
 @router.post("/search-update")
 def search_update() -> dict:
     """Aktualisiert alle protokollierten Suchbegriffe (Hintergrund) und loggt den Lauf."""
