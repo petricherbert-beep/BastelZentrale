@@ -49,11 +49,23 @@ async def _auth_middleware(request, call_next):
     return await call_next(request)
 
 
+def _cleanup_stale_runs() -> None:
+    """Markiert beim Start verwaiste 'running'-Suchläufe als abgebrochen."""
+    try:
+        from db import table
+        t = table("search_runs")
+        if t is not None:
+            t.update({"error": "aborted"}).eq("error", "running").execute()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Stale-Run-Bereinigung fehlgeschlagen: %s", exc)
+
+
 @app.on_event("startup")
 def _start_worker() -> None:
     import worker
     worker.ensure_worker()
     worker.ensure_search_worker()
+    _cleanup_stale_runs()
     _start_keepalive()
     _start_scheduler()
 
