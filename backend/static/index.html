@@ -19,8 +19,8 @@ button,input { font:inherit; }
 .brand h1 { margin:0; font-size:1.08rem; }
 .brand p { margin:2px 0 0; color:var(--muted); font-size:.68rem; letter-spacing:.08em; text-transform:uppercase; }
 .search { display:flex; flex:1; gap:8px; max-width:880px; margin-left:auto; }
-.search input { flex:1; min-width:0; height:46px; padding:0 16px; border:1px solid var(--line); border-radius:12px; outline:none; background:#fbfdff; }
-.search input:focus { border-color:var(--primary); box-shadow:0 0 0 4px rgba(15,118,110,.12); }
+.search input, .search-input-wrapper input { flex:1; min-width:0; height:46px; padding:0 16px; border:1px solid var(--line); border-radius:12px; outline:none; background:#fbfdff; }
+.search input:focus, .search-input-wrapper input:focus { border-color:var(--primary); box-shadow:0 0 0 4px rgba(15,118,110,.12); }
 .search button,.primary { min-height:46px; padding:0 22px; border:0; border-radius:12px; background:var(--primary); color:#fff; font-weight:700; cursor:pointer; }
 .search button:hover:not(:disabled),.primary:hover { background:var(--primary-dark); }
 .search button:disabled { cursor:wait; opacity:.62; }
@@ -119,10 +119,68 @@ button,input { font:inherit; }
 .btn-primary { background:var(--accent,#2563eb); color:#fff; border:0; border-radius:10px; padding:0 18px; height:40px; cursor:pointer; font-weight:700; font-size:.85rem; }
 .inv-field-grp { display:inline-flex; align-items:center; gap:4px; }
 @media (max-width:1050px){ .layout{grid-template-columns:1fr;} .cart-pane{position:static;max-height:none;} .cart-items{max-height:420px;} .master-pane{position:static;max-height:none;} }
+
+/* ===== SKELETON LOADERS ===== */
+.skeleton { background: linear-gradient(90deg, var(--line) 25%, #f1f5f9 50%, var(--line) 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; border-radius: 4px; }
+@keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+.product-card.skeleton { pointer-events: none; }
+.product-card.skeleton .product-media { height: 110px; background: var(--line); }
+.product-card.skeleton .badges .badge { height: 20px; width: 60px; }
+.product-card.skeleton .product-title { height: 1.2em; width: 80%; }
+.product-card.skeleton .product-meta span { height: 12px; width: 50px; }
+.product-card.skeleton .price { height: 1.5em; width: 60px; }
+.product-card.skeleton .add { height: 36px; width: 100px; background: var(--line); }
+
+.cart-item.skeleton { pointer-events: none; }
+.cart-item.skeleton .cart-thumb { width: 58px; height: 58px; background: var(--line); }
+.cart-item.skeleton .cart-item-title { height: 1.2em; width: 70%; }
+.cart-item.skeleton .cart-item-meta { height: 12px; width: 100px; }
+.cart-item.skeleton .stepper { height: 28px; width: 90px; background: var(--line); }
+.cart-item.skeleton .cart-line-total { height: 1.2em; width: 70px; }
+
+.master-row.skeleton { pointer-events: none; }
+.master-row.skeleton .cart-thumb { width: 58px; height: 58px; background: var(--line); }
+.master-row.skeleton .cart-item-title { height: 1.2em; width: 70%; }
+.master-row.skeleton .cart-item-meta { height: 12px; width: 150px; }
+.master-row.skeleton .stepper { height: 28px; width: 90px; background: var(--line); }
+.master-row.skeleton .cart-line-total { height: 1.2em; width: 70px; }
+
+/* ===== TOAST NOTIFICATIONS ===== */
+.toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 10000; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 10px; background: #fff; box-shadow: 0 10px 30px rgba(15,23,42,.15); border: 1px solid var(--line); min-width: 280px; max-width: 420px; animation: toast-in 0.3s ease-out; }
+@keyframes toast-in { from { opacity: 0; transform: translateX(100px); } to { opacity: 1; transform: translateX(0); } }
+.toast.hiding { animation: toast-out 0.3s ease-in forwards; }
+@keyframes toast-out { to { opacity: 0; transform: translateX(100px); } }
+.toast.success { border-left: 4px solid #16a34a; }
+.toast.error { border-left: 4px solid #dc2626; }
+.toast.info { border-left: 4px solid #2563eb; }
+.toast.warning { border-left: 4px solid #f59e0b; }
+.toast-icon { flex: 0 0 20px; font-size: 1.1rem; }
+.toast.success .toast-icon { color: #16a34a; }
+.toast.error .toast-icon { color: #dc2626; }
+.toast.info .toast-icon { color: #2563eb; }
+.toast.warning .toast-icon { color: #f59e0b; }
+.toast-message { flex: 1; font-size: .85rem; line-height: 1.4; }
+.toast-close { flex: 0 0 20px; width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border: none; background: transparent; cursor: pointer; color: var(--muted); font-size: 1.2rem; line-height: 1; }
+.toast-close:hover { color: var(--text); }
+.toast-progress { position: absolute; bottom: 0; left: 0; height: 3px; background: currentColor; border-radius: 0 0 10px 10px; animation: toast-progress linear forwards; }
+@keyframes toast-progress { from { width: 100%; } to { width: 0%; } }
+
+/* ===== TYPEAHEAD / DATALIST STYLING ===== */
+.search-input-wrapper { position: relative; flex: 1; }
+.search-suggestions { position: absolute; top: calc(100% + 4px); left: 0; right: 0; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.12); z-index: 100; max-height: 280px; overflow-y: auto; display: none; }
+.search-suggestions.open { display: block; }
+.search-suggestion { padding: 10px 14px; cursor: pointer; font-size: .85rem; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-suggestion:hover, .search-suggestion.highlighted { background: var(--primary-soft); color: var(--primary-dark); }
+.search-suggestion .suggestion-icon { flex: 0 0 18px; color: var(--muted); font-size: .8rem; }
+.search-suggestion.highlighted .suggestion-icon { color: var(--primary-dark); }
+.search-suggestion .suggestion-text { flex: 1; }
+.search-suggestion .suggestion-meta { flex: 0 0 auto; color: var(--muted); font-size: .7rem; }
 </style>
 </head>
 <body>
 <img id="img-preview" referrerpolicy="no-referrer" alt="">
+<div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 <div id="edit-overlay"><div class="edit-box">
   <h3>Artikel bearbeiten</h3>
   <div class="edit-grid">
@@ -152,7 +210,11 @@ button,input { font:inherit; }
     </div>
   </div>
   <form id="search-form" class="search" autocomplete="off">
-    <input id="search-input" type="search" placeholder="Suchbegriff, z. B. Keilrahmen 30 x 30 cm" required>
+    <div class="search-input-wrapper">
+      <input id="search-input" type="search" placeholder="Suchbegriff, z. B. Keilrahmen 30 x 30 cm" required aria-autocomplete="list" aria-controls="search-suggestions" list="search-datalist">
+      <datalist id="search-datalist"></datalist>
+      <div id="search-suggestions" class="search-suggestions" role="listbox"></div>
+    </div>
     <button id="search-button" type="submit">Suchen</button>
   </form>
 </header>
@@ -266,7 +328,24 @@ const fmtDate = ts => { if(!ts) return ""; const d=new Date(ts); if(isNaN(d)) re
 function node(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e;}
 function markImgBroken(img,box){box.classList.add("broken");img.style.opacity=".25";img.onerror=null;}
 function setStatus(t,e){statusNode.textContent=t;statusNode.classList.toggle("error",!!e);}
-async function req(url,opt){const c=Object.assign({},opt||{});if(c.body&&typeof c.body!=="string"){c.body=JSON.stringify(c.body);c.headers=Object.assign({},c.headers||{},{"Content-Type":"application/json"});}const r=await fetch(url,c);if(!r.ok){if(r.status===401){showAuth();throw new Error("Nicht angemeldet");}let m=`HTTP ${r.status}`;try{const d=await r.json();m=d.error||m;}catch{}throw new Error(m);}if(r.status===204)return null;return r.json();}
+async function req(url,opt){
+  const c=Object.assign({},opt||{});
+  if(c.body&&typeof c.body!=="string"){
+    c.body=JSON.stringify(c.body);
+    c.headers=Object.assign({},c.headers||{},{"Content-Type":"application/json"});
+  }
+  // AbortController signal support
+  if(opt && opt.signal) c.signal = opt.signal;
+  const r=await fetch(url,c);
+  if(!r.ok){
+    if(r.status===401){showAuth();throw new Error("Nicht angemeldet");}
+    let m=`HTTP ${r.status}`;
+    try{const d=await r.json();m=d.error||m;}catch{}
+    throw new Error(m);
+  }
+  if(r.status===204)return null;
+  return r.json();
+}
 function showAuth(){const o=$("auth-overlay");if(o)o.style.display="flex";setTimeout(()=>$("auth-password")?.focus(),50);}
 let _authProtected=false;
 async function checkAuth(){try{const s=await req("/api/auth/status");_authProtected=!!s.protected;if(s.protected&&!s.authed)showAuth();}catch{}}
@@ -352,6 +431,98 @@ function renderCart(){
 }
 async function loadConfig(){try{const c=await req("/api/settings/config");state.budget=parseFloat(c.budget_netto)||1999.0;const b=$("cart-budget");if(b)b.textContent=fmt(state.budget);}catch{}}
 function closeModal(){document.querySelector(".modal-overlay")?.remove();}
+
+/* ===== TOAST NOTIFICATION SYSTEM ===== */
+function showToast(message, type = "info", duration = 4000) {
+  const container = $("toast-container");
+  const toast = document.createElement("div");
+  toast.className = `toast ${type}`;
+  toast.setAttribute("role", "alert");
+  toast.setAttribute("aria-live", "polite");
+  const icons = { success: "✓", error: "✕", info: "ℹ", warning: "⚠" };
+  toast.innerHTML = `
+    <span class="toast-icon" aria-hidden="true">${icons[type] || icons.info}</span>
+    <span class="toast-message">${message}</span>
+    <button class="toast-close" aria-label="Schließen">&times;</button>
+    <div class="toast-progress" style="--duration: ${duration}ms; animation-duration: ${duration}ms;"></div>
+  `;
+  toast.querySelector(".toast-close").onclick = () => hideToast(toast);
+  container.appendChild(toast);
+  if (duration > 0) setTimeout(() => hideToast(toast), duration);
+  return toast;
+}
+function hideToast(toast) {
+  if (!toast || toast.classList.contains("hiding")) return;
+  toast.classList.add("hiding");
+  toast.addEventListener("animationend", () => toast.remove());
+}
+
+/* ===== DEBOUNCE HELPER ===== */
+function debounce(fn, ms) {
+  let timer = null;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}
+
+/* ===== SKELETON RENDERERS ===== */
+function renderSearchSkeletons(count = 6) {
+  const f = document.createDocumentFragment();
+  for (let i = 0; i < count; i++) {
+    const card = node("article", "product-card skeleton");
+    card.innerHTML = `
+      <div class="product-media"></div>
+      <div class="product-body">
+        <div class="badges"><span class="badge"></span><span class="badge"></span></div>
+        <h3 class="product-title"></h3>
+        <div class="product-meta"><span></span></div>
+        <div class="product-foot"><strong class="price"></strong><button class="add"></button></div>
+      </div>
+    `;
+    f.appendChild(card);
+  }
+  resultsNode.replaceChildren(f);
+}
+function renderMasterSkeletons(count = 8) {
+  const box = $("master-list");
+  const f = document.createDocumentFragment();
+  for (let i = 0; i < count; i++) {
+    const row = node("div", "cart-item master-row skeleton");
+    row.innerHTML = `
+      <div class="cart-thumb"></div>
+      <div class="cart-item-main">
+        <h3 class="cart-item-title"></h3>
+        <p class="cart-item-meta"></p>
+        <div class="cart-controls">
+          <div class="stepper"></div>
+          <span class="cart-line-total"></span>
+        </div>
+      </div>
+    `;
+    f.appendChild(row);
+  }
+  box.replaceChildren(f);
+}
+function renderCartSkeletons(count = 4) {
+  const f = document.createDocumentFragment();
+  for (let i = 0; i < count; i++) {
+    const row = node("div", "cart-item skeleton");
+    row.innerHTML = `
+      <div class="cart-thumb"></div>
+      <div class="cart-item-main">
+        <h3 class="cart-item-title"></h3>
+        <p class="cart-item-meta"></p>
+        <div class="cart-controls">
+          <div class="stepper"></div>
+          <span class="cart-line-total"></span>
+        </div>
+      </div>
+    `;
+    f.appendChild(row);
+  }
+  cartItemsNode.replaceChildren(f);
+}
 function showInputModal(opts){
   const ov=node("div","modal-overlay"), box=node("div","modal");
   box.style.maxWidth="380px";
@@ -452,37 +623,142 @@ exportCartLink.addEventListener("click",async(e)=>{
   }catch(err){setStatus("Export: "+err.message,true);}
   finally{exportCartLink.textContent=o;}
 });
-async function refreshCart(){try{state.cart=await req("/api/cart");renderCart();}catch(e){setStatus("Warenkorb: "+e.message,true);}}
-async function addToCart(i,btn,qtyInp){const p=state.products[i];if(!p)return;const q=Math.max(1,Math.min(999,parseInt(qtyInp&&qtyInp.value,10)||1));btn.disabled=true;btn.textContent="…";try{await req("/api/cart/items",{method:"POST",body:{product:p,quantity:q}});await refreshCart();renderResults(state.products,state.lastQuery);setStatus(`${q}× im Warenkorb`);}catch(e){btn.disabled=false;btn.textContent="+ Warenkorb";setStatus(e.message,true);}}
-async function addToMaster(p,btn){
-  const o=btn.textContent;btn.disabled=true;btn.textContent="…";
-  try{
-    const d=await req("/api/master-items",{method:"POST",body:{category:p.category||"",own_name:p.color||p.title,title:p.title,article_number:p.article_number||"",supplier:p.shop||"",price:p.price,pack_size:p.quantity_text||"",product_url:p.product_url||"",image_url:p.image_url||""}});
-    const cat=(d&&d.item&&d.item.category)||"";
-    p.in_master=true;
-    btn.textContent=cat&&cat!=="Unklar"?"✓ "+cat:"✓ Liste";
-    btn.disabled=true;btn.style.background="#0891b2";
-    setStatus("Zur Gesamtliste hinzugefügt"+(cat?" · Kategorie: "+cat:"")+".");
-    if($("tab-master")?.classList.contains("active"))await loadMaster(true);
-  }catch(e){btn.disabled=false;btn.textContent=o;setStatus("Gesamtliste: "+e.message,true);}
+async function refreshCart(){try{state.cart=await req("/api/cart");renderCart();}catch(e){showToast("Warenkorb laden fehlgeschlagen: "+e.message, "error");}}
+
+/* ===== OPTIMISTIC CART OPERATIONS ===== */
+function applyOptimisticCart(cart) {
+  state.cart = cart;
+  renderCart();
 }
-async function changeQty(key,q){try{state.cart=await req(`/api/cart/items/${encodeURIComponent(key)}`,{method:"PATCH",body:{quantity:q}});renderCart();}catch(e){setStatus(e.message,true);}}
-async function removeItem(key){try{state.cart=await req(`/api/cart/items/${encodeURIComponent(key)}`,{method:"DELETE"});renderCart();}catch(e){setStatus(e.message,true);}}
-async function clearCart(){if(!confirm("Warenkorb leeren?"))return;try{state.cart=await req("/api/cart",{method:"DELETE"});renderCart();}catch(e){setStatus(e.message,true);}}
+
+async function addToCart(i, btn, qtyInp) {
+  const p = state.products[i]; if (!p) return;
+  const q = Math.max(1, Math.min(999, parseInt(qtyInp && qtyInp.value, 10) || 1));
+  btn.disabled = true; btn.textContent = "…";
+  
+  // Optimistic: sofort UI aktualisieren
+  const tempKey = "temp-" + Date.now();
+  const optimisticItem = {
+    key: tempKey,
+    product: p,
+    quantity: q,
+    line_total: (p.price || 0) * q,
+    shop: p.shop,
+    title: p.title,
+    article_number: p.article_number,
+    image_url: p.image_url,
+    color: p.color,
+    price: p.price
+  };
+  
+  const prevCart = JSON.parse(JSON.stringify(state.cart));
+  state.cart.items = [...(state.cart.items || []), optimisticItem];
+  state.cart.count = (state.cart.count || 0) + q;
+  state.cart.total = Math.round((state.cart.total || 0) + (p.price || 0) * q * 100) / 100;
+  renderCart();
+  
+  try {
+    const res = await req("/api/cart/items", { method: "POST", body: { product: p, quantity: q } });
+    applyOptimisticCart(res);
+    renderResults(state.products, state.lastQuery);
+    showToast(`${q}× ${p.title} hinzugefügt`, "success", 2000);
+  } catch (e) {
+    // Rollback
+    state.cart = prevCart;
+    renderCart();
+    btn.disabled = false; btn.textContent = "+ Warenkorb";
+    showToast("Fehler: " + e.message, "error");
+  }
+}
+
+async function changeQty(key, q) {
+  if (q <= 0) return removeItem(key);
+  const item = (state.cart.items || []).find(it => it.key === key);
+  if (!item) return;
+  const prevQty = item.quantity;
+  const prevCart = JSON.parse(JSON.stringify(state.cart));
+  
+  // Optimistic update
+  item.quantity = q;
+  item.line_total = (item.price || 0) * q;
+  state.cart.count = state.cart.items.reduce((sum, it) => sum + it.quantity, 0);
+  state.cart.total = Math.round(state.cart.items.reduce((sum, it) => sum + (it.line_total || 0), 0) * 100) / 100;
+  renderCart();
+  
+  try {
+    const res = await req(`/api/cart/items/${encodeURIComponent(key)}`, { method: "PATCH", body: { quantity: q } });
+    applyOptimisticCart(res);
+  } catch (e) {
+    // Rollback
+    state.cart = prevCart;
+    renderCart();
+    showToast("Menge ändern fehlgeschlagen: " + e.message, "error");
+  }
+}
+
+async function removeItem(key) {
+  const item = (state.cart.items || []).find(it => it.key === key);
+  if (!item) return;
+  const prevCart = JSON.parse(JSON.stringify(state.cart));
+  
+  // Optimistic remove
+  state.cart.items = state.cart.items.filter(it => it.key !== key);
+  state.cart.count = state.cart.items.reduce((sum, it) => sum + it.quantity, 0);
+  state.cart.total = Math.round(state.cart.items.reduce((sum, it) => sum + (it.line_total || 0), 0) * 100) / 100;
+  renderCart();
+  
+  try {
+    const res = await req(`/api/cart/items/${encodeURIComponent(key)}`, { method: "DELETE" });
+    applyOptimisticCart(res);
+    showToast(`${item.title || item.article_number} entfernt`, "info", 2000);
+  } catch (e) {
+    // Rollback
+    state.cart = prevCart;
+    renderCart();
+    showToast("Entfernen fehlgeschlagen: " + e.message, "error");
+  }
+}
+
+async function clearCart() {
+  if (!confirm("Warenkorb leeren?")) return;
+  const prevCart = JSON.parse(JSON.stringify(state.cart));
+  
+  // Optimistic clear
+  state.cart = { items: [], count: 0, total: 0, currency: "EUR" };
+  renderCart();
+  
+  try {
+    const res = await req("/api/cart", { method: "DELETE" });
+    applyOptimisticCart(res);
+    showToast("Warenkorb geleert", "info", 2000);
+  } catch (e) {
+    // Rollback
+    state.cart = prevCart;
+    renderCart();
+    showToast("Leeren fehlgeschlagen: " + e.message, "error");
+  }
+}
 
 let _searchPoll=null, currentQuery="";
+let searchAbortController = null;
 searchForm.onsubmit=async e=>{
-  e.preventDefault();const q=searchInput.value.trim();if(!q)return;
+  e.preventDefault();
+  const q=searchInput.value.trim();if(!q)return;
+  searchSuggestions.classList.remove("open");
   currentQuery=q;
   if(_searchPoll){clearTimeout(_searchPoll);_searchPoll=null;}
+  if(searchAbortController) searchAbortController.abort();
+  searchAbortController = new AbortController();
   searchButton.disabled=true;searchButton.textContent="Suche läuft …";
-  setStatus(`Suche „${q}“ …`);resultsNode.replaceChildren(node("div","loading","Suche läuft …"));
+  setStatus(`Suche „${q}“ …`);
+  renderSearchSkeletons(6);
   try{
-    const d=await req("/api/search",{method:"POST",body:{query:q}});
+    const d=await req("/api/search",{method:"POST",body:{query:q}, signal: searchAbortController.signal});
     renderResults(d.products||[],d.query||q);
     const sc=Object.entries(d.shop_counts||{}).map(([s,c])=>`${s}: ${c}`).join(" · ");
     const n=d.products.length;
     setStatus(`${n} Treffer (Gesamtliste) · Online-Suche läuft …`);
+    showToast(`${n} Ergebnisse aus Gesamtliste`, "info", 2000);
     // Online-Ergebnisse pollen (inkrementell, adaptives Backoff: 1,5s → 3s → 5s)
     let lastTotal=-1; const pollStart=Date.now();
     const poll=async()=>{
@@ -492,15 +768,14 @@ searchForm.onsubmit=async e=>{
         const neu=(r.products||[]).filter(p=>!p.in_master).length;
         const sdone=r.shops_done||[], stotal=r.shops_total||0;
         const progress=stotal?` (${sdone.length}/${stotal} Shops)`:"";
-        // Nur rendern, wenn sich die Trefferzahl geändert hat (verhindert Flattern)
         if(total!==lastTotal){ renderResults(r.products||[],q); lastTotal=total; }
         if(done && !refreshing){
           renderResults(r.products||[],q); lastTotal=total;
           const sc2=Object.entries(r.shop_counts||{}).map(([s,c])=>`${s}: ${c}`).join(" · ");
           setStatus(`${total} Treffer · ${neu} neu${sc2?" · "+sc2:""}${r.error?" · Fehler: "+r.error:""}`);
+          if(neu>0) showToast(`${neu} neue Online-Ergebnisse`, "success", 3000);
           return;
         } else if(refreshing && done){
-          // Aus Cache, wird gerade im Hintergrund aktualisiert
           setStatus(`${total} Treffer (Cache)${progress} · aktualisiere im Hintergrund …`);
         } else {
           setStatus(`${n+neu} Treffer${progress} · Online-Suche läuft …`);
@@ -512,7 +787,12 @@ searchForm.onsubmit=async e=>{
       _searchPoll=setTimeout(poll,delay);
     };
     poll();
-  }catch(e){resultsNode.replaceChildren(node("div","empty","Fehler"));setStatus(e.message,true);}
+  }catch(e){
+    if(e.name==="AbortError") return;
+    resultsNode.replaceChildren(node("div","empty","Fehler"));
+    setStatus(e.message,true);
+    showToast("Suche fehlgeschlagen: "+e.message, "error");
+  }
   finally{searchButton.disabled=false;searchButton.textContent="Suchen";}
 };
 clearCartButton.onclick=clearCart;
@@ -673,16 +953,16 @@ let masterItems=[], masterOffset=0, masterTotal=0, masterCat="", masterCats=[], 
 function mkey(it){return (it.article_number||"")+"|"+(it.supplier||"");}
 async function loadMaster(reset=true){
   if(!reset && masterLoading) return;
-  const gen=++masterGen;  // Generation-Token: nur letzter Load darf anwenden
-  if(reset){masterOffset=0;masterItems=[];$("master-list").innerHTML="<div class='loading'>Lade Gesamtliste …</div>";masterLoading=false;}
+  const gen=++masterGen;
+  if(reset){masterOffset=0;masterItems=[];renderMasterSkeletons(8);masterLoading=false;}
   else{masterLoading=true;}
   const cat=masterCat?`&category=${encodeURIComponent(masterCat)}`:"";
   try{
     const d=await req(`/api/master-items?limit=50&offset=${masterOffset}${cat}`);
-    if(gen!==masterGen) return;  // veralteter Load -> verwerfen (verhindert Doppel-Anhängen)
+    if(gen!==masterGen) return;
     if(reset){masterItems=[];}
     masterItems=masterItems.concat(d.items||[]);
-    masterOffset=masterItems.length;  // Offset immer = bereits geladene Anzahl (verhindert Doppel-Laden)
+    masterOffset=masterItems.length;
     masterTotal=d.total;
     $("master-count").textContent=`(${masterTotal})`;
     $("master-status").textContent=`${masterItems.length} von ${masterTotal} geladen`;
@@ -767,17 +1047,57 @@ function renderMaster(){
 async function masterQty(it,newQty,span){
   const key=mkey(it);
   const existing=(state.cart.items||[]).find(ci=>(ci.article_number||"")+"|"+(ci.shop||"")===key);
+  const prevCart = JSON.parse(JSON.stringify(state.cart));
+  
   try{
     if(newQty<=0){
-      if(existing)await req(`/api/cart/items/${encodeURIComponent(existing.key)}`,{method:"DELETE"});
+      if(existing){
+        // Optimistic remove
+        state.cart.items = state.cart.items.filter(it => it.key !== existing.key);
+        state.cart.count = state.cart.items.reduce((sum, it) => sum + it.quantity, 0);
+        state.cart.total = Math.round(state.cart.items.reduce((sum, it) => sum + (it.line_total || 0), 0) * 100) / 100;
+        renderCart();
+        await req(`/api/cart/items/${encodeURIComponent(existing.key)}`,{method:"DELETE"});
+        showToast(`${it.own_name || it.title} entfernt`, "info", 2000);
+      }
     }else if(existing){
+      // Optimistic update
+      existing.quantity = newQty;
+      existing.line_total = (existing.price || 0) * newQty;
+      state.cart.count = state.cart.items.reduce((sum, it) => sum + it.quantity, 0);
+      state.cart.total = Math.round(state.cart.items.reduce((sum, it) => sum + (it.line_total || 0), 0) * 100) / 100;
+      renderCart();
+      if(span)span.textContent=String(newQty);
       await req(`/api/cart/items/${encodeURIComponent(existing.key)}`,{method:"PATCH",body:{quantity:newQty}});
+      showToast(`Menge auf ${newQty} geändert`, "success", 1500);
     }else{
+      // Optimistic add
+      const optimisticItem = {
+        key: "temp-" + Date.now(),
+        product: {shop:it.supplier||"",title:it.title||it.own_name||"",own_name:it.own_name||"",article_number:it.article_number||"",price:it.price,image_url:it.image_url||"",product_url:it.product_url||"",category:it.category||"",quantity_text:it.pack_size||""},
+        quantity: newQty,
+        line_total: (it.price || 0) * newQty,
+        shop: it.supplier,
+        title: it.title || it.own_name,
+        article_number: it.article_number,
+        image_url: it.image_url,
+        color: it.own_name,
+        price: it.price
+      };
+      state.cart.items = [...(state.cart.items || []), optimisticItem];
+      state.cart.count = state.cart.items.reduce((sum, it) => sum + it.quantity, 0);
+      state.cart.total = Math.round(state.cart.items.reduce((sum, it) => sum + (it.line_total || 0), 0) * 100) / 100;
+      renderCart();
+      if(span)span.textContent=String(newQty);
       await req("/api/cart/items",{method:"POST",body:{product:{shop:it.supplier||"",title:it.title||it.own_name||"",own_name:it.own_name||"",article_number:it.article_number||"",price:it.price,image_url:it.image_url||"",product_url:it.product_url||"",category:it.category||"",quantity_text:it.pack_size||""},quantity:newQty}});
+      showToast(`${newQty}× ${it.own_name || it.title} hinzugefügt`, "success", 2000);
     }
-    state.cart=await req("/api/cart");renderCart();
-    if(span)span.textContent=String(newQty);  // nur den Wert aktualisieren, kein Re-Render
-  }catch(e){setStatus("Warenkorb: "+e.message,true);}
+  }catch(e){
+    state.cart = prevCart;
+    renderCart();
+    if(span)span.textContent=String(existing?.quantity || 0);
+    showToast("Warenkorb: "+e.message, "error");
+  }
 }
 $("master-list").onscroll=()=>{
   const el=$("master-list");
