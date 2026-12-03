@@ -185,6 +185,17 @@ def alternatives(key: str = "", query: str = "") -> dict[str, Any]:
     return {"items": out[:5], "query": q}
 
 
+@router.post("/sync-master")
+def sync_master() -> dict[str, Any]:
+    """Übersetzt alle Warenkorb-Artikel in die Gesamtliste (Duplikate werden aktualisiert)."""
+    res = sync_to_master()
+    return {
+        "success": True,
+        "added": res.get("added", 0),
+        "updated": res.get("updated", 0),
+    }
+
+
 def sync_to_master() -> dict[str, int]:
     """Übersetzt Warenkorb-Artikel in die Gesamtliste (master_items).
     Duplikate (Artikelnummer + Lieferant) werden aktualisiert, neue angelegt."""
