@@ -287,6 +287,11 @@ def _start_search_run(run_id: str, mode: str, terms: list[str]) -> None:
         t = table("search_runs")
         if t is None:
             return
+        # Verwaiste "running"-Zeilen (z. B. nach Neustart) als abgebrochen markieren
+        try:
+            t.update({"error": "aborted"}).eq("error", "running").execute()
+        except Exception:  # noqa: BLE001
+            pass
         t.insert({
             "user_id": "00000000-0000-0000-0000-000000000001",
             "run_id": run_id, "mode": mode,

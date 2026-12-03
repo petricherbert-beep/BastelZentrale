@@ -1388,7 +1388,7 @@ async function loadSettings(){
           String(terms.length),
           String(shopSum),
           r.get("total_products"),
-          r.get("error")==="running"?"läuft …":fmtDur(r.get("duration_ms")),
+          r.get("error")==="running"?"läuft …":(r.get("error")?("Fehler: "+r.get("error")):fmtDur(r.get("duration_ms"))),
         ];
         cells.forEach((v,i)=>{const td=node("td","",v===null||v===undefined?"—":String(v));td.style.cssText="padding:5px 8px;border-bottom:1px solid var(--line);"+(i===0?"white-space:nowrap":"");if(i===2)td.title=terms.map(t=>t.query||t).join(", ");if(i===3)td.title=Object.entries(shops).map(([k,v])=>k+": "+v).join(" · ");tr.append(td);});
         tb.append(tr);
