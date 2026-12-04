@@ -650,6 +650,10 @@ def product_matches(
         )
     )
 
+    sku = normalize(
+        product.get("sku")
+    )
+
     text = " ".join(
         (
             name,
@@ -657,6 +661,7 @@ def product_matches(
             brand,
             category,
             color,
+            sku,
         )
     )
 
@@ -1031,30 +1036,25 @@ def search(
         f"[VBS] Such-URL: {search_url}"
     )
 
+    # Prüfe ob VBS die Suche auf eine Produktdetailseite umleitet
     try:
-
-        search_html = get(
-            search_url
-        )
-
+        import requests as _req
+        _session = get_session()
+        _resp = _session.get(search_url, timeout=TIMEOUT, allow_redirects=True)
+        _final_url = _resp.url
+        if _final_url != search_url and "/suche/" not in _final_url:
+            print(f"[VBS] Redirect zu Produktdetailseite: {_final_url}")
+            search_html = _resp.text
+            product_links = [_final_url]
+        else:
+            search_html = _resp.text
+            product_links = extract_product_links(search_html)
     except Exception as exc:
-
         print(
             f"[VBS] Suchseite Fehler: "
             f"{type(exc).__name__}: {exc}"
         )
-
         return []
-
-    # --------------------------------------------------------
-    # Produktlinks
-    # --------------------------------------------------------
-
-    product_links = (
-        extract_product_links(
-            search_html
-        )
-    )
 
     print(
         f"[VBS] Produktlinks: "
@@ -1068,6 +1068,15 @@ def search(
         )
 
         return []
+
+    # Überspringe die normale extract_product_links-Logik
+    _skip_extract = True
+
+    # --------------------------------------------------------
+    # Produktlinks
+    # --------------------------------------------------------
+
+    # (product_links already set above)
 
     # --------------------------------------------------------
     # Produktseiten parallel laden
