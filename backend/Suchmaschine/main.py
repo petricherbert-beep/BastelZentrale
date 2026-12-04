@@ -1450,12 +1450,19 @@ def search_buttinette(
     query: str,
 ) -> list[Product]:
 
+    # Buttinette-Artikelnummern mit "99."-Prefix: Prefix entfernen für Suche
+    search_query = (query or "").strip()
+    if search_query.startswith("99.") and len(search_query) >= 6:
+        search_query = search_query[3:].lstrip(".")
+    elif search_query.startswith("99") and len(search_query) >= 8 and "." not in search_query:
+        search_query = search_query[2:]
+
     try:
 
         raw = (
             buttinette
             .buttinette_produktdaten(
-                query,
+                search_query,
                 alle_ergebnisse=True,
             )
         )
