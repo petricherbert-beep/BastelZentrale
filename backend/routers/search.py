@@ -182,6 +182,7 @@ def search_online(query: str) -> dict:
     # Relevanzfilter: Shop-Artikel behalten, wenn ein Suchbegriff im Titel (Wort-Boundary)
     # ODER die Artikelnummer dem Suchbegriff entspricht (Artikelnummer-Abfragen wie 502234)
     words = [w for w in _norm(query).split() if len(w) >= 3]
+    q_digits = _digits(query)
     if words:
         word_res = [_word_re(w) for w in words]
         qn = _norm(query)
