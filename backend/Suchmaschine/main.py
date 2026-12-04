@@ -1494,9 +1494,16 @@ def search_buttinette(
         if not product:
             return []
 
+        if product.article_number:
+            product.article_number = buttinette.artikelnummer_formatieren(
+                product.article_number
+            )
+
         if not product.article_number and product.url:
-            product.article_number = buttinette.produkt_id_from_url(
-                product.url
+            product.article_number = buttinette.artikelnummer_formatieren(
+                buttinette.produkt_id_from_url(
+                    product.url
+                )
             )
 
         try:
@@ -1515,11 +1522,16 @@ def search_buttinette(
             variants = []
 
         if variants:
-            return [
-                normalized
-                for variant in variants
-                if (normalized := normalize_product(variant, "Buttinette"))
-            ]
+            result_list = []
+            for variant in variants:
+                normalized = normalize_product(variant, "Buttinette")
+                if normalized and normalized.article_number:
+                    normalized.article_number = buttinette.artikelnummer_formatieren(
+                        normalized.article_number
+                    )
+                if normalized:
+                    result_list.append(normalized)
+            return result_list
 
         return [product]
 
