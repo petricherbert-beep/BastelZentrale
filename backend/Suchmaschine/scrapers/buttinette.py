@@ -134,8 +134,10 @@ def produkt_id_normalisieren(value) -> str:
 
 
 def artikelnummer_formatieren(artikelnummer) -> str:
-    """Formatiert Buttinette-Artikelnummer mit Punkten: 99104759 -> 99.104.759"""
+    """Formatiert Buttinette-Artikelnummer mit Punkten: 104759 -> 99.104.759"""
     digits = re.sub(r"\D", "", str(artikelnummer or ""))
+    if len(digits) == 6:
+        return f"99.{digits[0:3]}.{digits[3:6]}"
     if len(digits) == 8 and digits.startswith("99"):
         return f"{digits[0:2]}.{digits[2:5]}.{digits[5:8]}"
     return str(artikelnummer or "").strip()
