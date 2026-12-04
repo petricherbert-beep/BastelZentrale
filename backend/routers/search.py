@@ -53,6 +53,10 @@ def _norm(s: str) -> str:
     s = (s or "").lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
+def _digits(s: str) -> str:
+    """Extrahiert nur Ziffern (für Artikelnummern-Vergleich mit/ohne Punkte)."""
+    return re.sub(r"\D", "", s or "")
+
 
 _DERIVED = re.compile(r"\blackier\w*")
 
@@ -81,10 +85,17 @@ def _search_master(query: str, limit: int = 50) -> list[dict]:
     word_res = [_word_re(w) for w in words]
     qn_word = _word_re(qn) if qn else None
     scored = []
+    q_digits = _digits(query)
     for r in rows:
         # Titel/Eigene Bezeichnung/Artikelnummer = starke Treffer
         main = _clean(_norm(" ".join(str(r.get(k) or "") for k in ("title", "own_name", "article_number"))))
         cat = _norm(str(r.get("category") or ""))
+        # Artikelnummer-Vergleich (Punkte ignorieren): "99.104.759" == "99104759"
+        art_digits = _digits(str(r.get("article_number") or ""))
+        art_match = bool(q_digits and len(q_digits) >= 4 and art_digits and art_digits == q_digits)
+        if art_match:
+            scored.append((1000, r))
+            continue
         exact = sum(1 for wr in word_res if wr.search(main))
         if exact:
             matched = exact * 100
@@ -179,7 +190,10 @@ def search_online(query: str) -> dict:
         def _relevant(p):
             if any(wr.search(_clean(_norm(p.get("title") or ""))) for wr in word_res):
                 return True
-            art = (p.get("article_number") or "").strip().lower()
+            art = (p.get("article_number") or "").strip()
+            # Artikelnummer-Vergleich (Punkte ignorieren)
+            if q_digits and _digits(art) == q_digits:
+                return True
             return bool(art_re and art_re.search(art))
 
         shop_products = [p for p in shop_products if _relevant(p)]

@@ -133,6 +133,13 @@ def produkt_id_normalisieren(value) -> str:
     return value.lstrip("0") or "0"
 
 
+def artikelnummer_formatieren(artikelnummer) -> str:
+    """Formatiert Buttinette-Artikelnummer mit Punkten: 99104759 -> 99.104.759"""
+    digits = re.sub(r"\D", "", str(artikelnummer or ""))
+    if len(digits) == 8 and digits.startswith("99"):
+        return f"{digits[0:2]}.{digits[2:5]}.{digits[5:8]}"
+    return str(artikelnummer or "").strip()
+
 def artikelnummer_ohne_99(artikelnummer) -> str:
     value = normalisieren(artikelnummer)
 
@@ -1042,7 +1049,7 @@ def buttinette_farbvarianten(
 
         soup = BeautifulSoup(variant_response.text, "html.parser")
         price = preis_aus_seite(soup, variant_response.text)
-        article_number = produkt_id_from_url(variant_response.url)
+        article_number = artikelnummer_formatieren(produkt_id_from_url(variant_response.url))
 
         if price is None or not article_number:
             debug("Variante ohne Preis oder Artikelnummer: %s", variant_response.url)
