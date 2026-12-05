@@ -278,6 +278,106 @@ class IKVScraper:
             self._thread_local.session = session
         return session
 
+    def _fetch_product_by_sku(self, sku: str) -> Product | None:
+        """Versucht, ein Produkt direkt über die Artikelnummer (SKU) zu laden."""
+        url = f"{BASE_URL}/search?search={sku}"
+        try:
+            response = self._get_session().get(
+                url,
+                timeout=TIMEOUT,
+                allow_redirects=True,
+            )
+            response.raise_for_status()
+        except requests.RequestException:
+            return None
+
+        final_url = response.url
+
+        soup = BeautifulSoup(response.text, "html.parser")
+
+        # Prüfen ob es eine Produktdetailseite ist (entweder direkt via /p/ oder Suchergebnis mit Produktdetail)
+        hat_detail = bool(soup.select_one(".product-detail, .product-detail-ordernumber, [itemprop='sku']"))
+        canonical = soup.find("link", rel="canonical")
+        og_url = soup.find("meta", property="og:url")
+        ziel = (canonical.get("href") if canonical else "") or (og_url.get("content") if og_url else "")
+
+        if "/p/" not in final_url and "/p/" not in ziel and not hat_detail:
+            return None
+
+        # Falls canonical/og:url auf Produktseite zeigt, diese URL verwenden
+        if "/p/" in ziel:
+            final_url = urljoin(BASE_URL, ziel)
+
+        # Titel
+        h1_el = soup.find("h1")
+        title = h1_el.get_text(" ", strip=True) if h1_el else ""
+        if not title:
+            meta_title = soup.find("meta", property="og:title")
+            if meta_title:
+                title = meta_title.get("content", "").strip()
+
+        # Artikelnummer prüfen
+        sku_quellen = []
+        for sel in (".product-detail-ordernumber", ".product-ordernumber", "[itemprop='sku']"):
+            el = soup.select_one(sel)
+            if el:
+                sku_quellen.append(el.get("content") or el.get_text(" ", strip=True))
+        meta_sku = soup.find("meta", itemprop="sku")
+        if meta_sku and meta_sku.get("content"):
+            sku_quellen.append(meta_sku.get("content"))
+
+        import re
+        def _sku_normalisieren(wert):
+            return re.sub(r"[^a-zA-Z0-9]", "", str(wert or "")).casefold()
+
+        erwartete_sku = _sku_normalisieren(sku)
+        if not any(_sku_normalisieren(q) == erwartete_sku for q in sku_quellen):
+            return None
+
+        # Preis
+        price = None
+        meta_price = soup.find("meta", property="product:price:amount") or soup.find("meta", itemprop="price")
+        if meta_price:
+            price_text = meta_price.get("content")
+            if price_text:
+                try:
+                    price = float(price_text.replace(",", "."))
+                except ValueError:
+                    pass
+
+        if price is None:
+            for sel in (".product-detail-price", "[itemprop='price']", ".price--default", ".product-price"):
+                price_elem = soup.select_one(sel)
+                if price_elem:
+                    txt = price_elem.get_text(" ", strip=True)
+                    match = re.search(r"(\d{1,5}(?:[.,]\d{1,2})?)\s*€", txt)
+                    if match:
+                        price = float(match.group(1).replace(",", "."))
+                        break
+
+        # Bild
+        image_url = ""
+        meta_img = soup.find("meta", property="og:image")
+        if meta_img:
+            image_url = urljoin(BASE_URL, meta_img.get("content", ""))
+        if not image_url:
+            img_elem = soup.select_one(".gallery-slider-item img, .product-image img")
+            if img_elem:
+                src = img_elem.get("src") or img_elem.get("data-src") or ""
+                image_url = urljoin(BASE_URL, src)
+
+        if title and price is not None:
+            return Product(
+                shop="IKV",
+                title=title,
+                url=final_url,
+                image_url=image_url,
+                article_number=sku,
+                price=price,
+            )
+
+        return None
+
     # ========================================================
     # SUCHE
     # ========================================================
@@ -292,6 +392,12 @@ class IKVScraper:
         query = clean(query)
         if not query:
             return []
+
+        # Wenn Query nur aus Ziffern besteht (Artikelnummer), direkten Produktzugriff versuchen
+        if query.isdigit():
+            direct_product = self._fetch_product_by_sku(query)
+            if direct_product:
+                return [direct_product]
 
         products = self._do_search(query)
         if not products:
