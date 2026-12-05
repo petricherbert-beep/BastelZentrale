@@ -13,7 +13,7 @@ from typing import Any
 
 from db import table
 
-SYS_USER = "00000000-0000-0000-000000000001"
+SYS_USER = "00000000-0000-0000-0000-000000000001"
 _logger = logging.getLogger(__name__)
 _RETENTION_DAYS = int(os.getenv("PRICE_LOG_RETENTION_DAYS", "30"))
 
