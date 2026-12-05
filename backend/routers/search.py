@@ -76,9 +76,11 @@ def _word_re(w: str) -> re.Pattern:
 
 def _search_master(query: str, limit: int = 50) -> list[dict]:
     """Durchsucht die Gesamtliste (master_items) nach Titel/Artikelnr/Eigener Bezeichnung."""
-    words = [w for w in _norm(query).split() if len(w) >= 3]
-    if not words:
-        return []
+    # Artikelnummern (z.B. 99.500.48) nicht in Wörter zerlegen
+    if re.match(r"^\d[\d.]+$", query.strip()):
+        words = []
+    else:
+        words = [w for w in _norm(query).split() if len(w) >= 3]
     rows = _load_master_rows()
     qn = _norm(query)
     # Wort-Boundary-Muster pro Suchbegriff (verhindert "gel" in "gelb"/"kugel")
@@ -96,8 +98,11 @@ def _search_master(query: str, limit: int = 50) -> list[dict]:
         if art_match:
             scored.append((1000, r))
             continue
+        if not words:
+            # Nur Artikelnummer-Match, keine Textsuche
+            pass
         exact = sum(1 for wr in word_res if wr.search(main))
-        if exact:
+        if exact and words:
             matched = exact * 100
             # +200 nur bei exaktem Wort-Treffer des Gesamt-Queries (nicht Substring)
             if qn_word and qn_word.search(main):
@@ -106,7 +111,7 @@ def _search_master(query: str, limit: int = 50) -> list[dict]:
             continue
         # Kategorie nur als schwacher Treffer (z. B. Suche nach "Werkzeug"),
         # damit "lack" nicht die ganze Kategorie "Lacke / Kleber" zurückgibt.
-        if qn_word and qn_word.search(cat):
+        if words and qn_word and qn_word.search(cat):
             scored.append((10, r))
     scored.sort(key=lambda x: -x[0])
     # Wenn es starke Treffer gibt, Kategorie-Fallbacks (Score 10) ausblenden
@@ -181,7 +186,11 @@ def search_online(query: str) -> dict:
                      if (p.get("article_number") or "").strip().lower() not in master_arts]
     # Relevanzfilter: Shop-Artikel behalten, wenn ein Suchbegriff im Titel (Wort-Boundary)
     # ODER die Artikelnummer dem Suchbegriff entspricht (Artikelnummer-Abfragen wie 502234)
-    words = [w for w in _norm(query).split() if len(w) >= 3]
+    # Artikelnummern (z.B. 99.500.48) nicht in Wörter zerlegen
+    if re.match(r"^\d[\d.]+$", query.strip()):
+        words = []
+    else:
+        words = [w for w in _norm(query).split() if len(w) >= 3]
     q_digits = _digits(query)
     if words:
         word_res = [_word_re(w) for w in words]
