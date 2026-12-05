@@ -19,6 +19,17 @@ def _snapshot() -> dict[str, Any]:
         return {"items": [], "count": 0, "total": 0.0, "currency": "EUR"}
     rows = (t.select("*").eq("user_id", SYS_USER)
             .order("added_at").order("id").execute().data or [])
+    # Master-Kategorien nachladen (für Items ohne category)
+    mt = table("master_items")
+    cat_map: dict[str, str] = {}
+    if mt is not None:
+        try:
+            for m in (mt.select("article_number,category").eq("user_id", SYS_USER).execute().data or []):
+                art = str(m.get("article_number") or "").strip().lower()
+                if art:
+                    cat_map[art] = m.get("category") or ""
+        except Exception:
+            pass
     items, total, count = [], 0.0, 0
     for r in rows:
         p = r.get("product") or {}
@@ -29,6 +40,9 @@ def _snapshot() -> dict[str, Any]:
             total += line
         count += qty
         item = dict(p)
+        if not item.get("category"):
+            art = str(item.get("article_number") or "").strip().lower()
+            item["category"] = cat_map.get(art, "")
         item["key"] = r.get("cart_key")
         item["quantity"] = qty
         item["line_total"] = line
