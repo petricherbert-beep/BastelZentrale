@@ -391,7 +391,7 @@ function cartItemNode(item){
   if(item.image_url){const img=node("img");img.src=item.image_url;img.alt="";img.loading="lazy";img.referrerPolicy="no-referrer";img.onerror=()=>markImgBroken(img,thumb);attachImgZoom(img);thumb.append(img);}else thumb.textContent="Bild";
   row.append(thumb);
   const main=node("div","cart-item-main"), t=node("h3","cart-item-title",item.color||item.title);t.title=item.title;main.append(t);
-  const meta=[];if(item.shop)meta.push(item.shop);if(item.article_number)meta.push(`Art. ${item.article_number}`);main.append(node("p","cart-item-meta",meta.join(" · ")));
+  const meta=[];if(item.category)meta.push(item.category);if(item.shop)meta.push(item.shop);if(item.article_number)meta.push(`Art. ${item.article_number}`);main.append(node("p","cart-item-meta",meta.join(" · ")));
   const controls=node("div","cart-controls"), stepper=node("div","stepper");
   const minus=node("button","","−");minus.type="button";minus.onclick=()=>changeQty(item.key,item.quantity-1);
   const plus=node("button","","+");plus.type="button";plus.onclick=()=>changeQty(item.key,item.quantity+1);
