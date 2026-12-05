@@ -187,26 +187,25 @@ def search_online(query: str) -> dict:
     # Relevanzfilter: Shop-Artikel behalten, wenn ein Suchbegriff im Titel (Wort-Boundary)
     # ODER die Artikelnummer dem Suchbegriff entspricht (Artikelnummer-Abfragen wie 502234)
     # Artikelnummern (z.B. 99.500.48) nicht in Wörter zerlegen
-    if re.match(r"^\d[\d.]+$", query.strip()):
-        words = []
-    else:
-        words = [w for w in _norm(query).split() if len(w) >= 3]
+    words = [] if re.match(r"^\d[\d.]+$", query.strip()) else [w for w in _norm(query).split() if len(w) >= 3]
     q_digits = _digits(query)
-    if words:
-        word_res = [_word_re(w) for w in words]
-        qn = _norm(query)
-        art_re = _word_re(qn) if qn else None
 
-        def _relevant(p):
+    def _relevant(p):
+        if words:
+            word_res = [_word_re(w) for w in words]
             if any(wr.search(_clean(_norm(p.get("title") or ""))) for wr in word_res):
                 return True
-            art = (p.get("article_number") or "").strip()
-            # Artikelnummer-Vergleich (Punkte ignorieren)
-            if q_digits and _digits(art) == q_digits:
+        art = (p.get("article_number") or "").strip()
+        if q_digits and _digits(art) == q_digits:
+            return True
+        if words:
+            qn = _norm(query)
+            art_re = _word_re(qn) if qn else None
+            if art_re and art_re.search(art):
                 return True
-            return bool(art_re and art_re.search(art))
+        return False
 
-        shop_products = [p for p in shop_products if _relevant(p)]
+    shop_products = [p for p in shop_products if _relevant(p)]
     for p in shop_products:
         p["in_master"] = False
     combined = master_products + shop_products
