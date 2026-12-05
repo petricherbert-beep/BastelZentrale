@@ -432,7 +432,7 @@ function renderCart(){
     if(ta!==tb) return ta.localeCompare(tb,"de");
     const sa=(a.supplier||a.shop||"").toLowerCase(), sb=(b.supplier||b.shop||"").toLowerCase();
     if(sa!==sb) return sa.localeCompare(sb,"de");
-    return String(a.article_number||"").localeCompare(String(b.article_number||""),"de", {numeric:true});
+    return String(a.article_number||"").localeCompare(String(b.article_number||""),"de");
   });
   const f=document.createDocumentFragment();sorted.forEach(it=>f.append(cartItemNode(it)));cartItemsNode.replaceChildren(f);
 }
