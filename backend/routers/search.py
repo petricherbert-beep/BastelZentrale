@@ -118,10 +118,16 @@ def _search_master(query: str, limit: int = 50) -> list[dict]:
     if any(s >= 100 for s, _ in scored):
         scored = [(s, r) for s, r in scored if s >= 100]
     out = []
+    seen = set()
     for score, r in scored[:limit]:
         price = r.get("price")
         if price is None or float(price) <= 0:
             continue
+        key = (str(r.get("supplier") or "").strip().lower(),
+               str(r.get("article_number") or "").strip().lower())
+        if key in seen:
+            continue
+        seen.add(key)
         out.append({
             "shop": r.get("supplier") or "Gesamtliste",
             "title": r.get("title") or r.get("own_name") or "",
