@@ -668,7 +668,6 @@ async function addToCart(i, btn, qtyInp) {
   try {
     const res = await req("/api/cart/items", { method: "POST", body: { product: p, quantity: q } });
     applyOptimisticCart(res);
-    renderResults(state.products, state.lastQuery);
     showToast(`${q}× ${p.title} hinzugefügt`, "success", 2000);
   } catch (e) {
     // Rollback
