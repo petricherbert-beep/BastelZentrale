@@ -1800,6 +1800,10 @@ def parse_product_detail(soup, url):
     img_elem = soup.select_one("img[itemprop='image'], .product-detail-image img, .gallery-main img")
     if img_elem:
         image_url = absolute_url(img_elem.get("src") or img_elem.get("data-src") or "")
+    if not image_url:
+        og_image = soup.find("meta", property="og:image")
+        if og_image and og_image.get("content"):
+            image_url = og_image.get("content")
 
     quantities = []
     for match in re.findall(
