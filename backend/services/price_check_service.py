@@ -19,6 +19,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timezone
 from typing import Any
 
+from services.shop_price import _price_is_unit_price
+
 import requests
 import urllib3
 
@@ -180,6 +182,8 @@ def _price_from_url(url: str) -> float | None:
             v = _to_float(m.group(1))
             if v:
                 return v
+        if _price_is_unit_price(html):
+            return None
         import json
         for block in re.findall(
             r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', html, re.S | re.I

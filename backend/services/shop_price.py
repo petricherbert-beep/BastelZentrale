@@ -399,6 +399,21 @@ def _winkler_artikelnummer_pruefen(soup, artikelnummer) -> bool:
     return _winkler_artikelnummer_im_text(text, artikelnummer)
 
 
+PACK_SIZE_RE = re.compile(r"(\d{1,5})\s*(?:Stk|St\.?)\s*\.?/\s*(?:Pkg|Packung)", re.I)
+UNIT_PRICE_RE = re.compile(r"(\d{1,6}(?:[.,]\d{1,2})?)\s*(?:€|EUR)?\s*/\s*(?:St(?:ü|ue)ck|Stk\.?|St\.)", re.I)
+
+def pack_size_from_text(text) -> int | None:
+    m = PACK_SIZE_RE.search(str(text or ""))
+    return int(m.group(1)) if m and int(m.group(1)) > 0 else None
+
+def unit_price_from_text(text) -> float | None:
+    m = UNIT_PRICE_RE.search(str(text or ""))
+    return _preis_zu_float(m.group(1)) if m else None
+
+def _price_is_unit_price(text) -> bool:
+    return bool(UNIT_PRICE_RE.search(str(text or "")))
+
+
 def _winkler_preis_finden(soup) -> float | None:
     for script in soup.find_all("script", type="application/ld+json"):
         try:
@@ -438,13 +453,17 @@ def _winkler_preis_finden(soup) -> float | None:
                      ".product-price-wrapper", '[class*="price"]', ".net-price"):
         for element in soup.select(selector):
             text = re.sub(r"\s+", " ", element.get_text(" ", strip=True))
+            if _price_is_unit_price(text):
+                continue
             m = re.search(r"(\d{1,6}(?:[.,]\d{1,2})?)\s*€", text) or re.search(r"€\s*(\d{1,6}(?:[.,]\d{1,2})?)", text)
             if m:
                 p = _preis_zu_float(m.group(1))
                 if p is not None:
                     return p
     m = re.search(r"(\d{1,6}(?:[.,]\d{1,2})?)\s*€", soup.get_text(" ", strip=True))
-    return _preis_zu_float(m.group(1)) if m else None
+    if m and not _price_is_unit_price(soup.get_text(" ", strip=True)):
+        return _preis_zu_float(m.group(1))
+    return None
 
 
 def _winkler_bezeichnung(soup) -> str:

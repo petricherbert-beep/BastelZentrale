@@ -15,6 +15,13 @@ from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 
 
+PACK_SIZE_RE = re.compile(r"(\d{1,5})\s*(?:Stk|St\.?)\s*\.?/\s*(?:Pkg|Packung)", re.I)
+UNIT_PRICE_RE = re.compile(r"(\d{1,6}(?:[.,]\d{1,2})?)\s*(?:€|EUR)?\s*/\s*(?:St(?:ü|ue)ck|Stk\.?|St\.)", re.I)
+
+def _price_is_unit_price(text) -> bool:
+    return bool(UNIT_PRICE_RE.search(str(text or "")))
+
+
 # ---------------------------------------------------------------------------
 # Konfiguration & Globale Variablen
 # ---------------------------------------------------------------------------
@@ -200,6 +207,9 @@ def get_price(element) -> Optional[float]:
         # Sucht nach textlichem Preis
         text = clean(element.inner_text())
         
+        if _price_is_unit_price(text):
+            text = ""
+
         match = re.findall(
             r"(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)\s*€",
             text,
@@ -237,6 +247,9 @@ def price_from_html(html: str) -> Optional[float]:
             else soup.get_text(" ", strip=True)
         )
 
+        if _price_is_unit_price(text):
+            return None
+
         match = re.findall(
             r"(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)\s*€",
             text,
@@ -254,9 +267,14 @@ def get_price_from_card(card) -> Optional[float]:
     try:
         node = card.select_one(".net-price, .price-value, .product-price")
         if node is not None:
-            return parse_de_number(node.get_text(" ", strip=True))
+            node_text = clean(node.get_text(" ", strip=True))
+            if not _price_is_unit_price(node_text):
+                return parse_de_number(node_text)
+            return None
 
         text = card.get_text(" ", strip=True)
+        if _price_is_unit_price(text):
+            return None
         match = re.findall(
             r"(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?)\s*€",
             text,
@@ -811,7 +829,8 @@ def parse_detail_html(html: str, url: str) -> Optional[Dict]:
                 art = art_match.group(0) if art_match else art_raw
 
                 t = title_node.get_text(" ", strip=True) if title_node else ""
-                pr = parse_de_number(price_node.get_text(" ", strip=True)) if price_node else None
+                pr_text = price_node.get_text(" ", strip=True) if price_node else ""
+                pr = parse_de_number(pr_text) if pr_text and not _price_is_unit_price(pr_text) else None
                 v_img = normalize_url(img_node.get("src")) if img_node else base_img
 
                 full_title = f"{clean_base} - {t}" if t and t.lower() not in clean_base.lower() else base_title
@@ -832,7 +851,8 @@ def parse_detail_html(html: str, url: str) -> Optional[Dict]:
 
         # Fallback for single product
         price_node = soup.select_one(".price-value, .product-price, .item-price")
-        price = parse_de_number(price_node.get_text(" ", strip=True)) if price_node else None
+        price_text = price_node.get_text(" ", strip=True) if price_node else ""
+        price = parse_de_number(price_text) if price_text and not _price_is_unit_price(price_text) else None
 
         return {
             "url": url,
