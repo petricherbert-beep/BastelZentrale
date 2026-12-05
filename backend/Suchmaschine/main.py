@@ -114,6 +114,7 @@ from scrapers import buttinette
 from scrapers import opitec
 from scrapers import vbs
 from scrapers import winkler
+from verify import check_and_log_missing_article
 
 
 logger = logging.getLogger(__name__)
@@ -1443,26 +1444,19 @@ def search_ikv(
         for product_list in executor.map(expand_item, raw_products):
             results.extend(product_list)
 
-    return results
+    return check_and_log_missing_article("IKV", query, results)
 
 
 def search_buttinette(
     query: str,
 ) -> list[Product]:
 
-    # Buttinette-Artikelnummern mit "99."-Prefix: Prefix entfernen für Suche
-    search_query = (query or "").strip()
-    if search_query.startswith("99.") and len(search_query) >= 6:
-        search_query = search_query[3:].lstrip(".")
-    elif search_query.startswith("99") and len(search_query) >= 8 and "." not in search_query:
-        search_query = search_query[2:]
-
     try:
 
         raw = (
             buttinette
             .buttinette_produktdaten(
-                search_query,
+                query,
                 alle_ergebnisse=True,
             )
         )
@@ -1540,7 +1534,7 @@ def search_buttinette(
         for product_list in executor.map(process_item, raw_products):
             results.extend(product_list)
 
-    return results
+    return check_and_log_missing_article("Buttinette", query, results)
 
 
 def search_opitec(
@@ -1614,7 +1608,7 @@ def search_opitec(
         for product_list in executor.map(process_item, raw_products):
             results.extend(product_list)
 
-    return results
+    return check_and_log_missing_article("Opitec", query, results)
 
 
 def search_vbs(
