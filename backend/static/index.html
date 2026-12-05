@@ -1280,7 +1280,6 @@ async function loadCheckStatus(){
   }catch{}
 }
 $("master-check-btn").onclick=async()=>{
-  alert("Preis-Prüfung wird gestartet!");
   const btn=$("master-check-btn");btn.disabled=true;btn.textContent="Prüfung läuft …";
   $("master-status").textContent="Preis-Prüfung wird gestartet …";
   let poll=null;
