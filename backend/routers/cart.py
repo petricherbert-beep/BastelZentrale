@@ -24,8 +24,9 @@ def _snapshot() -> dict[str, Any]:
     cat_map: dict[str, str] = {}
     if mt is not None:
         try:
+            import re as _re
             for m in (mt.select("article_number,category").eq("user_id", SYS_USER).execute().data or []):
-                art = str(m.get("article_number") or "").strip().lower()
+                art = _re.sub(r"[^a-zA-Z0-9]", "", str(m.get("article_number") or "")).lower()
                 if art:
                     cat_map[art] = m.get("category") or ""
         except Exception:
@@ -41,7 +42,8 @@ def _snapshot() -> dict[str, Any]:
         count += qty
         item = dict(p)
         if not item.get("category"):
-            art = str(item.get("article_number") or "").strip().lower()
+            import re as _re
+            art = _re.sub(r"[^a-zA-Z0-9]", "", str(item.get("article_number") or "")).lower()
             item["category"] = cat_map.get(art, "")
         item["key"] = r.get("cart_key")
         item["quantity"] = qty
