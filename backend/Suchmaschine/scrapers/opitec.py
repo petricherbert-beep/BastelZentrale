@@ -1721,6 +1721,111 @@ def parse_product_box(box):
     )
 
 
+def parse_product_detail(soup, url):
+    """Liest eine OPITEC-Detailseite aus."""
+    title_elem = soup.select_one("h1.product-detail-name")
+    title = clean(title_elem.get_text(" ", strip=True)) if title_elem else ""
+
+    if not title:
+        for script in soup.select('script[type="application/ld+json"]'):
+            import json
+            try:
+                data = json.loads(script.string or script.get_text(strip=True))
+                if isinstance(data, list):
+                    for item in data:
+                        if item.get("@type") == "Product" and item.get("name"):
+                            title = item["name"]
+                            break
+                elif data.get("@type") == "Product" and data.get("name"):
+                    title = data["name"]
+                if title:
+                    break
+            except (json.JSONDecodeError, TypeError):
+                continue
+
+    article_number = ""
+    number_elem = soup.select_one(".product-detail-ordernumber.copy, .product-detail-ordernumber")
+    if number_elem:
+        article_number = clean(number_elem.get_text(" ", strip=True))
+
+    if not article_number:
+        for script in soup.select('script[type="application/ld+json"]'):
+            import json
+            try:
+                data = json.loads(script.string or script.get_text(strip=True))
+                if isinstance(data, list):
+                    for item in data:
+                        if item.get("@type") == "Product" and item.get("sku"):
+                            article_number = item["sku"]
+                            break
+                elif data.get("@type") == "Product" and data.get("sku"):
+                    article_number = data["sku"]
+                if article_number:
+                    break
+            except (json.JSONDecodeError, TypeError):
+                continue
+
+    if not article_number:
+        match = re.search(r"/(\d{5,})$", url)
+        if match:
+            article_number = match.group(1)
+
+    if not title or not article_number:
+        return None
+
+    price = None
+    price_elem = soup.select_one(".product-price, [itemprop='price']")
+    if price_elem:
+        price_text = price_elem.get("content") or price_elem.get_text(" ", strip=True)
+        price = extract_price(price_text)
+
+    if price is None:
+        for script in soup.select('script[type="application/ld+json"]'):
+            import json
+            try:
+                data = json.loads(script.string or script.get_text(strip=True))
+                if isinstance(data, list):
+                    for item in data:
+                        if item.get("@type") == "Offer" and item.get("price"):
+                            price = float(item["price"])
+                            break
+                elif data.get("@type") == "Offer" and data.get("price"):
+                    price = float(data["price"])
+                if price:
+                    break
+            except (json.JSONDecodeError, TypeError, ValueError):
+                continue
+
+    image_url = ""
+    img_elem = soup.select_one("img[itemprop='image'], .product-detail-image img, .gallery-main img")
+    if img_elem:
+        image_url = absolute_url(img_elem.get("src") or img_elem.get("data-src") or "")
+
+    quantities = []
+    for match in re.findall(
+        r"\b\d+(?:[.,]\d+)?\s*(?:g|kg|ml|l|stk|stck|stück|st)\b",
+        title,
+        re.IGNORECASE,
+    ):
+        qty = clean(match)
+        if qty and qty not in quantities:
+            quantities.append(qty)
+
+    return Product(
+        shop="OPITEC",
+        title=title,
+        url=url,
+        image_url=image_url,
+        article_number=article_number,
+        price=price,
+        quantities=quantities,
+    )
+
+
+def is_product_detail_url(url: str) -> bool:
+    return "/de-de/" in url and re.search(r"/\d{5,}$", url) is not None
+
+
 def fetch_product_price(url):
     """Lädt den Preis von einer OPITEC-Detailseite."""
     try:
@@ -1777,6 +1882,18 @@ def search_fast(suchbegriff):
                 timeout=FAST_TIMEOUT,
             )
             response.raise_for_status()
+
+            final_url = response.url
+
+            # Wenn die Suche auf eine Produktdetailseite weiterleitet, diese direkt parsen
+            if page == 1 and is_product_detail_url(final_url):
+                product = parse_product_detail(
+                    BeautifulSoup(response.text, "html.parser"),
+                    final_url,
+                )
+                if product:
+                    return [product]
+                break
 
             soup = BeautifulSoup(
                 response.text,
