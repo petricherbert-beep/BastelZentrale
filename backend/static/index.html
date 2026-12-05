@@ -655,7 +655,8 @@ async function addToCart(i, btn, qtyInp) {
     article_number: p.article_number,
     image_url: p.image_url,
     color: p.color,
-    price: p.price
+    price: p.price,
+    category: p.category
   };
   
   const prevCart = JSON.parse(JSON.stringify(state.cart));
