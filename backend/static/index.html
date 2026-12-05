@@ -426,10 +426,12 @@ function renderCart(){
   exportCartLink.setAttribute("aria-disabled",String(blocked));
   if(empty){cartItemsNode.replaceChildren(node("div","cart-empty","Noch keine Produkte im Warenkorb."));return;}
   const sorted=[...items].sort((a,b)=>{
-    const sa=(a.supplier||a.shop||"").toLowerCase(), sb=(b.supplier||b.shop||"").toLowerCase();
-    if(sa!==sb) return sa.localeCompare(sb,"de");
+    const ca=(a.category||"").toLowerCase(), cb=(b.category||"").toLowerCase();
+    if(ca!==cb) return ca.localeCompare(cb,"de");
     const ta=(a.title||"").toLowerCase(), tb=(b.title||"").toLowerCase();
     if(ta!==tb) return ta.localeCompare(tb,"de");
+    const sa=(a.supplier||a.shop||"").toLowerCase(), sb=(b.supplier||b.shop||"").toLowerCase();
+    if(sa!==sb) return sa.localeCompare(sb,"de");
     return String(a.article_number||"").localeCompare(String(b.article_number||""),"de", {numeric:true});
   });
   const f=document.createDocumentFragment();sorted.forEach(it=>f.append(cartItemNode(it)));cartItemsNode.replaceChildren(f);
