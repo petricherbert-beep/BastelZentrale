@@ -16,7 +16,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
 import requests
@@ -301,7 +301,7 @@ class PriceCheckService:
             url = it.get("product_url")
             old_price = it.get("price")
             if not shop_cache.get(supplier, True):
-                now_iso = datetime.now(datetime.timezone.utc).isoformat()
+                now_iso = datetime.now(timezone.utc).isoformat()
                 t.update({"check_status": "error", "last_checked": now_iso,
                           "price_updated_at": now_iso}).eq("id", it["id"]).execute()
                 price_log.log_article(run_id, supplier, art, url, "none", "error",
@@ -314,7 +314,7 @@ class PriceCheckService:
                 new_count = int(it.get("not_found_count") or 0)
                 if it.get("last_check_day") != today:
                     new_count += 1
-                now_iso = datetime.now(datetime.timezone.utc).isoformat()
+                now_iso = datetime.now(timezone.utc).isoformat()
                 t.update({
                     "check_status": "not_found",
                     "not_found_count": new_count,
@@ -330,7 +330,7 @@ class PriceCheckService:
                                           price_old=old_price, duration_ms=dur)
                     return "deleted"
                 return "not_found"
-            now_iso = datetime.now(datetime.timezone.utc).isoformat()
+            now_iso = datetime.now(timezone.utc).isoformat()
             update = {"check_status": "ok", "not_found_count": 0,
                       "last_checked": now_iso, "price_updated_at": now_iso}
             if price != it.get("price"):
