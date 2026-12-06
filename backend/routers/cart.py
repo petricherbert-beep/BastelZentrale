@@ -272,3 +272,34 @@ def sync_to_master() -> dict[str, int]:
             idx[key] = {"id": None}
             added += 1
     return {"added": added, "updated": updated}
+
+
+@router.post("/restore/{snapshot_id}")
+def restore_cart(snapshot_id: str) -> dict[str, Any]:
+    """Stellt den Warenkorb aus einem Snapshot wieder her."""
+    t = table("cart_items")
+    s = table("cart_snapshots")
+    if t is None or s is None:
+        raise HTTPException(501, "Supabase nicht konfiguriert")
+    
+    snap = s.select("cart_data").eq("id", snapshot_id).eq("user_id", SYS_USER).execute().data
+    if not snap:
+        raise HTTPException(404, "Snapshot nicht gefunden")
+    
+    cart_data = snap[0].get("cart_data") or []
+    
+    # Aktuellen Warenkorb löschen
+    t.delete().eq("user_id", SYS_USER).execute()
+    
+    # Snapshot-Daten einspielen
+    if cart_data:
+        rows = []
+        for item in cart_data:
+            p = item.get("product") or {}
+            key = item.get("cart_key") or cart_key(p)
+            qty = int(item.get("quantity", 1))
+            rows.append({"user_id": SYS_USER, "cart_key": key, "product": p, "quantity": qty})
+        if rows:
+            t.insert(rows).execute()
+    
+    return _snapshot()

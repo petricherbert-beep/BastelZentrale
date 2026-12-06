@@ -198,7 +198,10 @@ button,input { font:inherit; }
 <div id="optimize-overlay"><div class="edit-box" style="max-width:640px;width:92vw">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
     <h3 style="margin:0">Optimierung: vorher → nachher</h3>
-    <button class="ghost" id="optimize-close" style="height:34px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;">Schließen</button>
+    <div style="display:flex;gap:8px">
+      <button class="ghost" id="optimize-restore" style="height:34px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;display:none" title="Warenkorb vor Optimierung wiederherstellen">↩ Wiederherstellen</button>
+      <button class="ghost" id="optimize-close" style="height:34px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;">Schließen</button>
+    </div>
   </div>
   <div id="optimize-summary" class="status" style="margin-bottom:10px"></div>
   <div id="optimize-changes" style="max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:8px"></div>
@@ -896,10 +899,35 @@ function renderOptimizeChanges(d){
     row.append(b,mid,a);
     const wrap=node("div","");wrap.append(node("div","status",c.title));wrap.append(row);box.append(wrap);
   });
+  // Restore button anzeigen, wenn snapshot_id vorhanden
+  const restoreBtn=$("optimize-restore");
+  if(d.snapshot_id){
+    restoreBtn.style.display="";
+    restoreBtn.dataset.snapshotId=d.snapshot_id;
+  }else{
+    restoreBtn.style.display="none";
+  }
   $("optimize-overlay").classList.add("open");
 }
 $("optimize-close").onclick=()=>{$("optimize-overlay").classList.remove("open");};
 $("optimize-overlay").onclick=(e)=>{if(e.target===$("optimize-overlay")){$("optimize-overlay").classList.remove("open");}};
+$("optimize-restore").onclick=async()=>{
+  const btn=$("optimize-restore");
+  const snapshotId=btn.dataset.snapshotId;
+  if(!snapshotId) return;
+  btn.disabled=true;btn.textContent="Stelle wieder her …";
+  try{
+    const res=await req(`/api/cart/restore/${snapshotId}`,{method:"POST"});
+    await refreshCart();
+    showToast("Warenkorb aus Snapshot wiederhergestellt", "success", 3000);
+    $("optimize-overlay").classList.remove("open");
+    btn.style.display="none";
+  }catch(e){
+    showToast("Wiederherstellung fehlgeschlagen: "+e.message, "error");
+  }finally{
+    btn.disabled=false;btn.textContent="↩ Wiederherstellen";
+  }
+};
 exportCartLink.onclick=e=>{if(!(state.cart.items||[]).length)e.preventDefault();};
 
 document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
