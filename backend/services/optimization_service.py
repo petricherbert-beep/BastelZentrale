@@ -47,14 +47,15 @@ def _pack_key(s: str) -> str:
 
 
 def _pack_ml(s: str) -> float:
-    """Menge in Millilitern: '200 ml'->200, '800 ml'->800, '1 l'->1000, '0,75 l'->750."""
+    """Menge in Millilitern: '200 ml'->200, '800 ml'->800, '1 l'->1000, '0,75 l'->750.
+    Gibt 0 zurück, wenn keine Volumeneinheit erkannt wird (diskrete Mengen)."""
     import re
     s = (s or "").lower().replace(",", ".")
-    m = re.search(r"(\d+(?:\.\d+)?)\s*(ml|l|liter|kg|g)?", s)
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(ml|l|liter|kg|g)\b", s)
     if not m:
         return 0.0
     val = float(m.group(1))
-    unit = m.group(2) or "ml"
+    unit = m.group(2)
     if unit in ("l", "liter"):
         return val * 1000.0
     if unit == "kg":
@@ -62,6 +63,14 @@ def _pack_ml(s: str) -> float:
     if unit == "g":
         return val
     return val
+
+
+def _is_discrete(s: str) -> bool:
+    """Prüft ob Mengenangabe diskret ist (Stück, Stück, Packung, etc. statt Volumen)."""
+    import re
+    s = (s or "").lower()
+    # Wenn keine Volumeneinheit gefunden wird, ist es diskret
+    return not re.search(r"\d+(?:[.,]\d+)?\s*(ml|l|liter|kg|g)\b", s)
 
 
 def _load_terms() -> dict[str, dict[str, Any]]:
@@ -150,33 +159,42 @@ class CartOptimizationService:
             })
         before_eval = _evaluate(before, terms, cfg)
 
-        # --- Gruppen je Artikel-Identität (eigene Bezeichnung + Kategorie) ---
-        # Packungsgröße darf abweichen; die benötigte Menge wird summiert.
-        groups: dict[Any, dict[str, Any]] = {}
-        order: list[Any] = []
+        # --- Separate diskrete Artikel (Stück) von volumenbasierten ---
+        discrete_lines = []  # Items mit diskreter Menge (Bücher, etc.)
+        volume_groups: dict[Any, dict[str, Any]] = {}
+        volume_order: list[Any] = []
+
         for c in cart:
             p = c.get("product") or {}
             qty = int(c.get("quantity", 1))
             art = (p.get("article_number") or "").strip()
             anchor = next((m for m in master if (m.get("article_number") or "").strip() == art), None)
-            # Menge aus der Master-Packung der Artikelnummer (robuster als quantity_text,
-            # das durch frühere Läufe falsch gesetzt sein kann)
             pack_src = (anchor or {}).get("pack_size") or p.get("quantity_text", "")
             ml = qty * _pack_ml(pack_src)
+            is_discrete = _is_discrete(pack_src) and ml == 0
             own_raw = (anchor or {}).get("own_name", "") or ""
             cat = _norm(p.get("category") or "")
             key = (cat, _norm(own_raw)) if own_raw else ("art:" + art, "")
-            if key not in groups:
-                groups[key] = {"own_name": own_raw, "cat": cat, "required_ml": 0.0,
-                               "lines": [], "variants": []}
-                order.append(key)
-            g = groups[key]
-            g["required_ml"] += ml
-            g["lines"].append({"product": p, "quantity": qty, "cart_key": c.get("cart_key")})
 
-        # Pack-Kandidaten je Gruppe sammeln (alle Lieferanten, alle Größen)
-        for key in order:
-            g = groups[key]
+            if is_discrete:
+                # Diskreter Artikel: genau diese Menge behalten, nur Lieferant optimieren
+                discrete_lines.append({
+                    "product": p, "quantity": qty, "cart_key": c.get("cart_key"),
+                    "article_number": art, "pack_src": pack_src,
+                })
+            else:
+                # Volumenbasiert: bestehende Logik
+                if key not in volume_groups:
+                    volume_groups[key] = {"own_name": own_raw, "cat": cat, "required_ml": 0.0,
+                                           "lines": [], "variants": []}
+                    volume_order.append(key)
+                g = volume_groups[key]
+                g["required_ml"] += ml
+                g["lines"].append({"product": p, "quantity": qty, "cart_key": c.get("cart_key")})
+
+        # --- Volumenbasierte Optimierung (bestehende Logik) ---
+        for key in volume_order:
+            g = volume_groups[key]
             seen = set()
             for m in master:
                 if m.get("price") is None or float(m["price"]) <= 0:
@@ -203,7 +221,6 @@ class CartOptimizationService:
                     "article_number": m.get("article_number") or "",
                     "product_url": m.get("product_url"),
                 })
-            # eigene Positionen als Kandidaten (falls nicht im Master)
             for ln in g["lines"]:
                 p = ln["product"]
                 ml = _pack_ml(p.get("quantity_text", ""))
@@ -220,9 +237,8 @@ class CartOptimizationService:
                             "product_url": p.get("product_url"),
                         })
 
-        # Günstigste Pack-Kombination je Gruppe (Übermaß erlaubt, DP)
-        for key in order:
-            g = groups[key]
+        for key in volume_order:
+            g = volume_groups[key]
             g["solution"] = self._solve_cover(g["required_ml"], g["variants"])
             by_sup: dict[str, list[dict[str, Any]]] = {}
             for v in g["variants"]:
@@ -230,10 +246,56 @@ class CartOptimizationService:
             g["supplier_solutions"] = {sup: self._solve_cover(g["required_ml"], vs)
                                        for sup, vs in by_sup.items()}
 
+        # --- Diskrete Artikel: nur Lieferant optimieren, Menge fix ---
+        discrete_after = []
+        for d in discrete_lines:
+            p = d["product"]
+            art = d["article_number"]
+            qty = d["quantity"]
+            # Günstigsten Lieferanten für exakt diesen Artikel (article_number) finden
+            best = None
+            best_price = float("inf")
+            for m in master:
+                if m.get("price") is None or float(m["price"]) <= 0:
+                    continue
+                if (m.get("article_number") or "").strip() == art:
+                    price = float(m["price"])
+                    if price < best_price:
+                        best_price = price
+                        best = m
+            # Auch eigene Position prüfen
+            price = p.get("price")
+            if price is not None and float(price) < best_price:
+                best_price = float(price)
+                best = {"supplier": p.get("shop"), "price": float(price),
+                        "pack_size": p.get("quantity_text"), "article_number": art,
+                        "product_url": p.get("product_url")}
+            if best:
+                discrete_after.append({
+                    "supplier": best.get("supplier") or p.get("shop") or "",
+                    "line_total": round(best_price * qty, 2),
+                    "quantity": qty,
+                    "product": {**p, "shop": best.get("supplier") or p.get("shop") or "",
+                                "price": best_price,
+                                "pack_size": best.get("pack_size") or p.get("quantity_text"),
+                                "quantity_text": best.get("pack_size") or p.get("quantity_text"),
+                                "article_number": art,
+                                "product_url": best.get("product_url") or p.get("product_url")},
+                    "cart_key": d["cart_key"],
+                })
+            else:
+                discrete_after.append({
+                    "supplier": p.get("shop") or "",
+                    "line_total": round((p.get("price") or 0) * qty, 2),
+                    "quantity": qty,
+                    "product": p,
+                    "cart_key": d["cart_key"],
+                })
+
         def build_after(choice_map: dict[Any, dict[str, Any]]) -> list[dict[str, Any]]:
             rows = []
-            for key in order:
-                g = groups[key]
+            for key in volume_order:
+                g = volume_groups[key]
                 sol = choice_map[key]
                 p0 = g["lines"][0]["product"]
                 for v, cnt in sol["packs"]:
@@ -250,7 +312,7 @@ class CartOptimizationService:
             return rows
 
         # Start: pro Gruppe günstigste Lösung (Lieferanten gemischt, ohne Versand)
-        choice: dict[Any, dict[str, Any]] = {key: groups[key]["solution"] for key in order}
+        choice: dict[Any, dict[str, Any]] = {key: volume_groups[key]["solution"] for key in volume_order}
 
         # Lokale Verbesserung: pro Gruppe zu einer Lieferanten-Lösung wechseln,
         # wenn der Gesamtpreis inkl. Versand/Rabatt sinkt.
@@ -259,15 +321,15 @@ class CartOptimizationService:
         while improved and rounds < 12:
             improved = False
             rounds += 1
-            cur = _evaluate(build_after(choice), terms, cfg)
-            for key in order:
-                g = groups[key]
+            cur = _evaluate(build_after(choice) + discrete_after, terms, cfg)
+            for key in volume_order:
+                g = volume_groups[key]
                 for sup, sol in g["supplier_solutions"].items():
                     if not sol:
                         continue
                     trial = dict(choice)
                     trial[key] = sol
-                    ev = _evaluate(build_after(trial), terms, cfg)
+                    ev = _evaluate(build_after(trial) + discrete_after, terms, cfg)
                     if ev["total"] < cur["total"] - 1e-9:
                         choice = trial
                         cur = ev
@@ -277,16 +339,17 @@ class CartOptimizationService:
                     break
 
         # Winkler-Bevorzugung (pro Gruppe, pro ml)
-        choice = self._apply_winkler_group(choice, groups, cfg)
+        choice = self._apply_winkler_group(choice, volume_groups, cfg)
 
-        after = build_after(choice)
+        after = build_after(choice) + discrete_after
         after_eval = _evaluate(after, terms, cfg)
         budget = float(cfg.get("budget_netto", 1999))
 
         # Detail-Vergleich je Gruppe (vorher vs nachher)
         changes = []
-        for key in order:
-            g = groups[key]
+        # Volumenbasierte Gruppen
+        for key in volume_order:
+            g = volume_groups[key]
             b_lines = g["lines"]
             b_total = round(sum((ln["product"].get("price") or 0.0) * ln["quantity"] for ln in b_lines), 2)
             b_sup = sorted({(ln["product"].get("shop") or "") for ln in b_lines})
@@ -302,9 +365,32 @@ class CartOptimizationService:
                 "after": {"supplier": ", ".join(a_sup), "price": None, "line_total": a_total},
                 "delta": round(a_total - b_total, 2),
             })
+        # Diskrete Artikel
+        for d in discrete_lines:
+            p = d["product"]
+            qty = d["quantity"]
+            b_total = round((p.get("price") or 0.0) * qty, 2)
+            b_sup = p.get("shop") or ""
+            # Nachher für diesen diskreten Artikel finden
+            a_item = next((x for x in discrete_after if x["cart_key"] == d["cart_key"]), None)
+            if a_item:
+                a_total = a_item["line_total"]
+                a_sup = a_item["supplier"]
+            else:
+                a_total = b_total
+                a_sup = b_sup
+            title = p.get("title") or p.get("article_number") or "(Artikel)"
+            changed = (b_sup != a_sup) or (b_total != a_total)
+            changes.append({
+                "title": title,
+                "changed": changed,
+                "before": {"supplier": b_sup, "price": None, "line_total": b_total},
+                "after": {"supplier": a_sup, "price": None, "line_total": a_total},
+                "delta": round(a_total - b_total, 2),
+            })
 
         # Warenkorb aktualisieren
-        self._write_cart(after)
+        self._write_cart(after, before)
 
         return {
             "success": True,
@@ -478,23 +564,31 @@ class CartOptimizationService:
                              "cart_key": d["cart_key"]}
         return result
 
-    def _write_cart(self, after: list[dict[str, Any]]) -> None:
+    def _write_cart(self, after: list[dict[str, Any]], before: list[dict[str, Any]] = None) -> None:
         t = table("cart_items")
         if t is None:
             return
         rows = []
+        new_keys = set()
         for a in after:
             p = a["product"]
             key = cart_key(p)
             rows.append({"user_id": SYS_USER, "cart_key": key, "product": p,
                          "quantity": int(a["quantity"])})
-        keys = [r["cart_key"] for r in rows]
+            new_keys.add(key)
+
+        if before:
+            for b in before:
+                key = b.get("cart_key")
+                if key and key not in new_keys:
+                    rows.append({"user_id": SYS_USER, "cart_key": key, "product": b["product"],
+                                 "quantity": int(b["quantity"])})
+                    new_keys.add(key)
+
         if not rows:
             t.delete().eq("user_id", SYS_USER).execute()
             return
-        # Alte Versionen der betroffenen Keys entfernen, dann neu einfügen,
-        # danach veraltete (nicht mehr vorhandene) Artikel löschen.
-        # Kein Komplett-Empty-Fenster, kein Totalverlust bei Insert-Fehler.
-        t.delete().eq("user_id", SYS_USER).in_("cart_key", keys).execute()
+
+        t.delete().eq("user_id", SYS_USER).in_("cart_key", list(new_keys)).execute()
         t.insert(rows).execute()
-        t.delete().eq("user_id", SYS_USER).not_.in_("cart_key", keys).execute()
+        t.delete().eq("user_id", SYS_USER).not_.in_("cart_key", list(new_keys)).execute()
