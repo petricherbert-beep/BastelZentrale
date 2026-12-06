@@ -73,6 +73,20 @@ def _is_discrete(s: str) -> bool:
     return not re.search(r"\d+(?:[.,]\d+)?\s*(ml|l|liter|kg|g)\b", s)
 
 
+def _pack_count(s: str) -> int:
+    """Extrahiert Anzahl aus Packungsangabe: '2 Stk'->2, '1 Stk'->1, 'Stk'->1, '1 Packung'->1."""
+    import re
+    s = (s or "").lower()
+    m = re.search(r"(\d+(?:[.,]\d+)?)\s*(stk|stück|packung|pack|pck|pcs?|piece?s?)", s)
+    if m:
+        val = float(m.group(1).replace(",", "."))
+        return max(1, int(round(val)))
+    # Fallback: wenn nur "Stk" o.ä. ohne Zahl
+    if re.search(r"\b(stk|stück|packung|pack|pcs?|piece?s?)\b", s):
+        return 1
+    return 1
+
+
 def _load_terms() -> dict[str, dict[str, Any]]:
     rows = table("supplier_terms").select("*").execute().data or []
     # Normalisierte Namen als Key (Boesner = Bösner = boesner)
@@ -145,6 +159,9 @@ class CartOptimizationService:
         mt = table("master_items")
         from db import fetch_all
         master = fetch_all(lambda o, ps: mt.select("*").eq("user_id", SYS_USER).range(o, o + ps - 1).execute().data)
+
+        # --- Warenkorb-Snapshot VOR Optimierung speichern ---
+        snapshot_id = self._save_cart_snapshot(cart)
 
         # Vorher-Zuordnung (Ist)
         before = []
@@ -253,32 +270,39 @@ class CartOptimizationService:
             art = d["article_number"]
             qty = d["quantity"]
             # Günstigsten Lieferanten für exakt diesen Artikel (article_number) finden
+            # Vergleich pro Einheit (Stück), nicht pro Packung
             best = None
-            best_price = float("inf")
+            best_unit_price = float("inf")
             for m in master:
                 if m.get("price") is None or float(m["price"]) <= 0:
                     continue
                 if (m.get("article_number") or "").strip() == art:
                     price = float(m["price"])
-                    if price < best_price:
-                        best_price = price
+                    cnt = _pack_count(m.get("pack_size", ""))
+                    unit_price = price / cnt if cnt > 0 else price
+                    if unit_price < best_unit_price - 1e-9:
+                        best_unit_price = unit_price
                         best = m
-            # Auch eigene Position prüfen
+            # Auch eigene Position prüfen (pro Einheit)
             price = p.get("price")
-            if price is not None and float(price) < best_price:
-                best_price = float(price)
-                best = {"supplier": p.get("shop"), "price": float(price),
-                        "pack_size": p.get("quantity_text"), "article_number": art,
-                        "product_url": p.get("product_url")}
+            if price is not None:
+                cnt = _pack_count(p.get("quantity_text", ""))
+                unit_price = float(price) / cnt if cnt > 0 else float(price)
+                if unit_price < best_unit_price - 1e-9:
+                    best_unit_price = unit_price
+                    best = {"supplier": p.get("shop"), "price": float(price),
+                            "pack_size": p.get("quantity_text"), "article_number": art,
+                            "product_url": p.get("product_url")}
             if best:
+                # Verwende den Unit-Preis für Berechnung, aber behalte ursprüngliche Packungsgröße des Warenkorbs bei
                 discrete_after.append({
                     "supplier": best.get("supplier") or p.get("shop") or "",
-                    "line_total": round(best_price * qty, 2),
+                    "line_total": round(best_unit_price * qty, 2),
                     "quantity": qty,
                     "product": {**p, "shop": best.get("supplier") or p.get("shop") or "",
-                                "price": best_price,
-                                "pack_size": best.get("pack_size") or p.get("quantity_text"),
-                                "quantity_text": best.get("pack_size") or p.get("quantity_text"),
+                                "price": best_unit_price,
+                                "pack_size": p.get("quantity_text", ""),  # Originale Packungsgröße beibehalten
+                                "quantity_text": p.get("quantity_text", ""),
                                 "article_number": art,
                                 "product_url": best.get("product_url") or p.get("product_url")},
                     "cart_key": d["cart_key"],
@@ -298,6 +322,7 @@ class CartOptimizationService:
                 g = volume_groups[key]
                 sol = choice_map[key]
                 p0 = g["lines"][0]["product"]
+                cart_key_orig = g["lines"][0].get("cart_key")
                 for v, cnt in sol["packs"]:
                     rows.append({
                         "supplier": v["supplier"],
@@ -307,7 +332,7 @@ class CartOptimizationService:
                                     "pack_size": v["pack_size"], "quantity_text": v["pack_size"],
                                     "article_number": v.get("article_number") or p0.get("article_number", ""),
                                     "product_url": v.get("product_url") or p0.get("product_url", "")},
-                        "cart_key": None,
+                        "cart_key": cart_key_orig,
                     })
             return rows
 
@@ -394,6 +419,7 @@ class CartOptimizationService:
 
         return {
             "success": True,
+            "snapshot_id": snapshot_id,
             "before": before_eval,
             "after": after_eval,
             "savings": round(before_eval["total"] - after_eval["total"], 2),
@@ -572,7 +598,8 @@ class CartOptimizationService:
         new_keys = set()
         for a in after:
             p = a["product"]
-            key = cart_key(p)
+            # Use explicit cart_key from optimization result, fallback to computed
+            key = a.get("cart_key") or cart_key(p)
             rows.append({"user_id": SYS_USER, "cart_key": key, "product": p,
                          "quantity": int(a["quantity"])})
             new_keys.add(key)
@@ -592,3 +619,23 @@ class CartOptimizationService:
         t.delete().eq("user_id", SYS_USER).in_("cart_key", list(new_keys)).execute()
         t.insert(rows).execute()
         t.delete().eq("user_id", SYS_USER).not_.in_("cart_key", list(new_keys)).execute()
+
+    def _save_cart_snapshot(self, cart: list[dict[str, Any]]) -> str | None:
+        """Speichert den aktuellen Warenkorb als Snapshot vor der Optimierung."""
+        import uuid
+        from datetime import datetime
+        t = table("cart_snapshots")
+        if t is None:
+            return None
+        snapshot_id = str(uuid.uuid4())
+        rows = [{
+            "id": snapshot_id,
+            "user_id": SYS_USER,
+            "cart_data": cart,
+            "created_at": datetime.utcnow().isoformat(),
+        }]
+        try:
+            t.insert(rows).execute()
+        except Exception:
+            return None
+        return snapshot_id
