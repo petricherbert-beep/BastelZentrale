@@ -263,55 +263,96 @@ class CartOptimizationService:
             g["supplier_solutions"] = {sup: self._solve_cover(g["required_ml"], vs)
                                        for sup, vs in by_sup.items()}
 
-        # --- Diskrete Artikel: nur Lieferant optimieren, Menge fix ---
+        # --- Diskrete Artikel: DP-Optimierung über Stückzahl (wie Volumen, aber in Stk.) ---
         discrete_after = []
         for d in discrete_lines:
             p = d["product"]
             art = d["article_number"]
-            qty = d["quantity"]
-            # Günstigsten Lieferanten für exakt diesen Artikel (article_number) finden
-            # Vergleich pro Einheit (Stück), nicht pro Packung
-            best = None
-            best_unit_price = float("inf")
+            qty_packs = d["quantity"]
+            pack_src = d["pack_src"]
+            # Stückzahl pro Packung im Warenkorb ermitteln
+            pieces_per_pack = _pack_count(pack_src)
+            if pieces_per_pack <= 0:
+                pieces_per_pack = 1
+            required_pieces = qty_packs * pieces_per_pack
+
+            # Varianten sammeln (alle Lieferanten, alle Packungsgrößen für diese Artikelnummer)
+            variants = []
+            seen = set()
             for m in master:
                 if m.get("price") is None or float(m["price"]) <= 0:
                     continue
-                if (m.get("article_number") or "").strip() == art:
-                    price = float(m["price"])
-                    cnt = _pack_count(m.get("pack_size", ""))
-                    unit_price = price / cnt if cnt > 0 else price
-                    if unit_price < best_unit_price - 1e-9:
-                        best_unit_price = unit_price
-                        best = m
-            # Auch eigene Position prüfen (pro Einheit)
+                if (m.get("article_number") or "").strip() != art:
+                    continue
+                pieces = _pack_count(m.get("pack_size", ""))
+                if pieces <= 0:
+                    pieces = 1
+                price = float(m["price"])
+                k = (_norm(m.get("supplier", "")), _pack_key(m.get("pack_size", "")), round(price, 2))
+                if k in seen:
+                    continue
+                seen.add(k)
+                variants.append({
+                    "supplier": m.get("supplier") or "",
+                    "price": price,
+                    "pack_size": m.get("pack_size", ""),
+                    "pieces": pieces,
+                    "article_number": art,
+                    "product_url": m.get("product_url"),
+                })
+            # Eigene Position als Variante
             price = p.get("price")
             if price is not None:
-                cnt = _pack_count(p.get("quantity_text", ""))
-                unit_price = float(price) / cnt if cnt > 0 else float(price)
-                if unit_price < best_unit_price - 1e-9:
-                    best_unit_price = unit_price
-                    best = {"supplier": p.get("shop"), "price": float(price),
-                            "pack_size": p.get("quantity_text"), "article_number": art,
-                            "product_url": p.get("product_url")}
-            if best:
-                # Verwende den Unit-Preis für Berechnung, aber behalte ursprüngliche Packungsgröße des Warenkorbs bei
-                discrete_after.append({
-                    "supplier": best.get("supplier") or p.get("shop") or "",
-                    "line_total": round(best_unit_price * qty, 2),
-                    "quantity": qty,
-                    "product": {**p, "shop": best.get("supplier") or p.get("shop") or "",
-                                "price": best_unit_price,
-                                "pack_size": p.get("quantity_text", ""),  # Originale Packungsgröße beibehalten
-                                "quantity_text": p.get("quantity_text", ""),
-                                "article_number": art,
-                                "product_url": best.get("product_url") or p.get("product_url")},
-                    "cart_key": d["cart_key"],
-                })
+                pieces = _pack_count(p.get("quantity_text", ""))
+                if pieces <= 0:
+                    pieces = 1
+                k = (_norm(p.get("shop", "")), _pack_key(p.get("quantity_text", "")), round(float(price), 2))
+                if k not in seen:
+                    seen.add(k)
+                    variants.append({
+                        "supplier": p.get("shop") or "",
+                        "price": float(price),
+                        "pack_size": p.get("quantity_text", ""),
+                        "pieces": pieces,
+                        "article_number": art,
+                        "product_url": p.get("product_url"),
+                    })
+
+            if variants:
+                # DP für Stückzahl (wie _solve_cover aber mit pieces statt ml)
+                sol = self._solve_cover_pieces(required_pieces, variants)
+                # Beste Lieferanten-Lösung auch pro Supplier
+                by_sup = {}
+                for v in variants:
+                    by_sup.setdefault(v["supplier"], []).append(v)
+                supplier_solutions = {sup: self._solve_cover_pieces(required_pieces, vs)
+                                      for sup, vs in by_sup.items()}
+
+                # Für diese Gruppe: beste gemischte Lösung als Start
+                choice = sol
+                # Lokale Verbesserung: zu Einzellieferant wechseln wenn günstiger
+                for sup, s in supplier_solutions.items():
+                    if s and s["cost"] < choice["cost"] - 1e-9:
+                        choice = s
+                        break
+
+                # Packs in Warenkorb-Format umwandeln
+                for v, cnt in choice["packs"]:
+                    discrete_after.append({
+                        "supplier": v["supplier"],
+                        "line_total": round(v["price"] * cnt, 2),
+                        "quantity": cnt,
+                        "product": {**p, "shop": v["supplier"], "price": v["price"],
+                                    "pack_size": v["pack_size"], "quantity_text": v["pack_size"],
+                                    "article_number": art,
+                                    "product_url": v.get("product_url") or p.get("product_url", "")},
+                        "cart_key": d["cart_key"],
+                    })
             else:
                 discrete_after.append({
                     "supplier": p.get("shop") or "",
-                    "line_total": round((p.get("price") or 0) * qty, 2),
-                    "quantity": qty,
+                    "line_total": round((p.get("price") or 0) * qty_packs, 2),
+                    "quantity": qty_packs,
                     "product": p,
                     "cart_key": d["cart_key"],
                 })
@@ -463,6 +504,45 @@ class CartOptimizationService:
         if best_i is None or pick[best_i] is None:
             v = min(variants, key=lambda x: x["price"] / x["ml"])
             cnt = max(1, math.ceil(required_ml / v["ml"] - 1e-9))
+            return {"cost": round(v["price"] * cnt, 2), "packs": [(v, cnt)]}
+        cnt = Counter(pick[best_i])
+        packs = [(variants[vi], c) for vi, c in cnt.items()]
+        return {"cost": round(best_cost, 2), "packs": packs}
+
+    def _solve_cover_pieces(self, required_pieces: int, variants: list[dict[str, Any]]) -> dict[str, Any]:
+        """Günstigste Kombination von Packungen, die required_pieces deckt (Übermaß erlaubt)."""
+        import math
+        from collections import Counter
+        if not variants or required_pieces <= 0:
+            return {"cost": 0.0, "packs": []}
+        max_pieces = max(v["pieces"] for v in variants)
+        cap = required_pieces + max_pieces
+        INF = float("inf")
+        dp = [INF] * (cap + 1)
+        pick = [None] * (cap + 1)
+        dp[0] = 0.0
+        pick[0] = ()
+        for i in range(1, cap + 1):
+            best = INF
+            bestp = None
+            for vi, v in enumerate(variants):
+                pieces = int(v["pieces"])
+                if pieces <= 0 or i - pieces < 0 or dp[i - pieces] == INF:
+                    continue
+                c = dp[i - pieces] + v["price"]
+                if c < best - 1e-9:
+                    best = c
+                    bestp = pick[i - pieces] + (vi,)
+            dp[i] = best
+            pick[i] = bestp
+        start = required_pieces
+        best_i, best_cost = None, INF
+        for i in range(start, cap + 1):
+            if dp[i] < best_cost - 1e-9:
+                best_cost, best_i = dp[i], i
+        if best_i is None or pick[best_i] is None:
+            v = min(variants, key=lambda x: x["price"] / x["pieces"])
+            cnt = max(1, math.ceil(required_pieces / v["pieces"] - 1e-9))
             return {"cost": round(v["price"] * cnt, 2), "packs": [(v, cnt)]}
         cnt = Counter(pick[best_i])
         packs = [(variants[vi], c) for vi, c in cnt.items()]
