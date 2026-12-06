@@ -424,13 +424,14 @@ class CartOptimizationService:
             a_sup = sorted({v["supplier"] for v, cnt in sol["packs"]})
             title = g["own_name"] or (b_lines[0]["product"].get("title") if b_lines else "(Artikel)")
             changed = (b_sup != a_sup) or (b_total != a_total)
-            changes.append({
-                "title": title,
-                "changed": changed,
-                "before": {"supplier": ", ".join(b_sup), "price": None, "line_total": b_total},
-                "after": {"supplier": ", ".join(a_sup), "price": None, "line_total": a_total},
-                "delta": round(a_total - b_total, 2),
-            })
+            if changed:
+                changes.append({
+                    "title": title,
+                    "changed": True,
+                    "before": {"supplier": ", ".join(b_sup), "price": None, "line_total": b_total},
+                    "after": {"supplier": ", ".join(a_sup), "price": None, "line_total": a_total},
+                    "delta": round(a_total - b_total, 2),
+                })
         # Diskrete Artikel
         for d in discrete_lines:
             p = d["product"]
@@ -447,13 +448,14 @@ class CartOptimizationService:
                 a_sup = b_sup
             title = p.get("title") or p.get("article_number") or "(Artikel)"
             changed = (b_sup != a_sup) or (b_total != a_total)
-            changes.append({
-                "title": title,
-                "changed": changed,
-                "before": {"supplier": b_sup, "price": None, "line_total": b_total},
-                "after": {"supplier": a_sup, "price": None, "line_total": a_total},
-                "delta": round(a_total - b_total, 2),
-            })
+            if changed:
+                changes.append({
+                    "title": title,
+                    "changed": True,
+                    "before": {"supplier": b_sup, "price": None, "line_total": b_total},
+                    "after": {"supplier": a_sup, "price": None, "line_total": a_total},
+                    "delta": round(a_total - b_total, 2),
+                })
 
         # Warenkorb aktualisieren
         self._write_cart(after, before)
