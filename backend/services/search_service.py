@@ -26,6 +26,12 @@ _DEFAULT_PATH = Path(__file__).resolve().parent.parent / "Suchmaschine"
 _module_lock = threading.Lock()
 _module: Any = None  # das geladene Suchmaschine-Modul
 
+# Shop-Namen Normalisierung: Irseer (DB) == IKV (Online-Scraper)
+_SHOP_NAME_MAP = {
+    "irseer": "IKV",
+    "ikv": "IKV",
+}
+
 
 def _suchmaschine_path() -> Path:
     return Path(os.environ.get("SUCHMASCHINE_PATH", _DEFAULT_PATH))
@@ -55,6 +61,11 @@ def _load_module() -> Any:
         spec.loader.exec_module(mod)
         _module = mod
         return _module
+
+
+def _normalize_shop_name(shop: str) -> str:
+    """Normalisiert Shop-Namen (z. B. Irseer -> IKV)."""
+    return _SHOP_NAME_MAP.get((shop or "").strip().lower(), shop)
 
 
 class SearchService:
@@ -93,7 +104,7 @@ def _has_price(d: dict[str, Any]) -> bool:
 
 def _product_to_dict(p: Any) -> dict[str, Any]:
     return {
-        "shop": getattr(p, "shop", ""),
+        "shop": _normalize_shop_name(getattr(p, "shop", "")),
         "title": getattr(p, "title", ""),
         "article_number": getattr(p, "article_number", "") or "",
         "price": getattr(p, "price", None),

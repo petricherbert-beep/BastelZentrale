@@ -53,6 +53,12 @@ def _norm(s: str) -> str:
     s = (s or "").lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
+
+def _normalize_shop_name(shop: str) -> str:
+    """Normalisiert Shop-Namen (z. B. Irseer -> IKV)."""
+    mapping = {"irseer": "IKV", "ikv": "IKV"}
+    return mapping.get((shop or "").strip().lower(), shop)
+
 def _digits(s: str) -> str:
     """Extrahiert nur Ziffern (für Artikelnummern-Vergleich mit/ohne Punkte)."""
     return re.sub(r"\D", "", s or "")
@@ -129,7 +135,7 @@ def _search_master(query: str, limit: int = 50) -> list[dict]:
             continue
         seen.add(key)
         out.append({
-            "shop": r.get("supplier") or "Gesamtliste",
+            "shop": _normalize_shop_name(r.get("supplier") or "Gesamtliste"),
             "title": r.get("title") or r.get("own_name") or "",
             "article_number": r.get("article_number") or "",
             "price": float(price) if price is not None else None,
