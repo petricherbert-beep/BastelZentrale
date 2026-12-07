@@ -137,9 +137,10 @@ def _evaluate(assignments: list[dict[str, Any]], terms: dict[str, dict[str, Any]
         if "winkler" in _norm(sup):
             winkler_goods += g
     total = round(total_goods - total_disc + total_ship, 2)
-    # Netto wie Makro: (Brutto - Winkler-Rabatt) / (1 + MwSt)
+    # Netto für Budget: konservativ OHNE Promo-Rabatte (Winkler 6% abgezogen)
+    # Basis: Warenwert + Versand, dann -6% Winkler, dann / 1.2 MwSt
     mwst = float(cfg.get("mwst_satz", 0.2))
-    net = round((total - 0.06 * winkler_goods) / (1 + mwst), 2)
+    net = round((total_goods + total_ship - 0.06 * winkler_goods) / (1 + mwst), 2)
     return {"total": total, "net": net, "suppliers": sorted(goods_by.keys()),
             "goods_by_supplier": {k: round(v, 2) for k, v in goods_by.items()}}
 
