@@ -626,15 +626,52 @@ function showMissingModal(missing){
 exportCartLink.addEventListener("click",async(e)=>{
   if(exportCartLink.classList.contains("is-disabled")){e.preventDefault();return;}
   e.preventDefault();
-  const o=exportCartLink.textContent;exportCartLink.textContent="Prüfe Preise …";
+  const originalText=exportCartLink.textContent;exportCartLink.textContent="Prüfe Preise …";
   try{
     const rp=await req("/api/cart/refresh-prices",{method:"POST"});
     await refreshCart();
     if(rp.missing_count){showMissingModal(rp.missing||[]);return;}
-    window.location.href="/api/cart/export/pdf";
+    // Try export with fetch to handle budget confirmation
+    await doExport(false, originalText);
   }catch(err){setStatus("Export: "+err.message,true);}
-  finally{exportCartLink.textContent=o;}
+  finally{exportCartLink.textContent=originalText;}
 });
+
+async function doExport(confirmBudget, originalText) {
+  exportCartLink.textContent = "Exportiere …";
+  try {
+    const res = await fetch("/api/cart/export/pdf" + (confirmBudget ? "?confirm_budget=true" : ""), {
+      method: "GET",
+      credentials: "include"
+    });
+    if (res.ok) {
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "bestellung.zip";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      setStatus("Export erfolgreich", false);
+    } else {
+      const err = await res.json().catch(() => ({error: "Unbekannter Fehler"}));
+      if (err.budget_exceeded && !confirmBudget) {
+        // Show confirmation modal
+        if (confirm(err.error + "\n\nTrotzdem exportieren?")) {
+          await doExport(true, originalText);
+        }
+      } else {
+        setStatus("Export: " + (err.error || "Fehler"), true);
+      }
+    }
+  } catch (err) {
+    setStatus("Export: " + err.message, true);
+  } finally {
+    exportCartLink.textContent = originalText;
+  }
+}
 async function refreshCart(){try{state.cart=await req("/api/cart");renderCart();}catch(e){showToast("Warenkorb laden fehlgeschlagen: "+e.message, "error");}}
 
 /* ===== OPTIMISTIC CART OPERATIONS ===== */

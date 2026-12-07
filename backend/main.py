@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 import config
 from db import get_client
 from routers import cart, search, suppliers, inventory, master, images, jobs, optimize, settings, logs, auth
+from services.verification_log_handler import install_verification_handler
 
 app = FastAPI(title="BastelZentrale API", version="0.1.0")
 
@@ -68,6 +69,7 @@ def _start_worker() -> None:
     _cleanup_stale_runs()
     _start_keepalive()
     _start_scheduler()
+    install_verification_handler()
 
 
 def _start_keepalive() -> None:
@@ -241,9 +243,10 @@ def index_head() -> JSONResponse:
 
 
 @app.get("/api/cart/export/pdf")
-def export_pdf() -> FileResponse:
+def export_pdf(confirm_budget: bool = False) -> FileResponse:
     """Exportiert Warenkorb als ZIP (Gesamtbestellung + je Lieferant ein PDF).
-    Neue Artikel werden in die Gesamtliste übernommen, Bestellung in Historie gespeichert."""
+    Neue Artikel werden in die Gesamtliste übernommen, Bestellung in Historie gespeichert.
+    Bei Budget-Überschreitung ist confirm_budget=true erforderlich."""
     import io
     import json
     import tempfile
@@ -251,16 +254,19 @@ def export_pdf() -> FileResponse:
     from routers.cart import sync_to_master, _snapshot
     from db import table
 
-    # Budget-Prüfung: Export bei Überschreitung sperren
+    # Budget-Prüfung: Warnung bei Überschreitung, Export nur mit confirm_budget=true
+    budget_exceeded = False
     try:
         from routers.settings import _load_config
         _snap_pre = _snapshot()
         _budget = float((_load_config() or {}).get("budget_netto", 1999.0) or 1999.0)
         if _snap_pre.get("items") and _snap_pre.get("total", 0.0) > _budget:
-            return JSONResponse(
-                {"error": f"Budget überschritten ({_snap_pre['total']:.2f} € > {_budget:.2f} €). Export gesperrt."},
-                status_code=400,
-            )
+            budget_exceeded = True
+            if not confirm_budget:
+                return JSONResponse(
+                    {"error": f"Budget überschritten ({_snap_pre['total']:.2f} € > {_budget:.2f} €). Export nur mit confirm_budget=true möglich.", "budget_exceeded": True},
+                    status_code=400,
+                )
     except Exception as exc:  # noqa: BLE001
         logger.exception("Budget-Prüfung fehlgeschlagen: %s", exc)
 
@@ -290,13 +296,14 @@ def export_pdf() -> FileResponse:
         if snap.get("items"):
             t = table("orders")
             if t is not None:
+                budget_ok = not budget_exceeded
                 # Items als JSON im pdf_path ablegen (Snapshot)
                 t.insert({
                     "user_id": "00000000-0000-0000-0000-000000000001",
                     "status": "finalized",
                     "total_gross": snap.get("total", 0.0),
                     "total_net": round(snap.get("total", 0.0) / 1.2, 2),
-                    "budget_ok": True,
+                    "budget_ok": budget_ok,
                     "pdf_path": json.dumps(snap, ensure_ascii=False),
                 }).execute()
     except Exception as exc:  # noqa: BLE001
