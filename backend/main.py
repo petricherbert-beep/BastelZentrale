@@ -260,13 +260,26 @@ def export_pdf(confirm_budget: bool = False) -> FileResponse:
         from routers.settings import _load_config
         _snap_pre = _snapshot()
         _budget = float((_load_config() or {}).get("budget_netto", 1999.0) or 1999.0)
-        if _snap_pre.get("items") and _snap_pre.get("total", 0.0) > _budget:
-            budget_exceeded = True
-            if not confirm_budget:
-                return JSONResponse(
-                    {"error": f"Budget überschritten ({_snap_pre['total']:.2f} € > {_budget:.2f} €). Export nur mit confirm_budget=true möglich.", "budget_exceeded": True},
-                    status_code=400,
-                )
+        if _snap_pre.get("items"):
+            winkler_goods = sum(
+                (it.get("price") or 0) * it.get("quantity", 1)
+                for it in _snap_pre.get("items", [])
+                if "winkler" in str(it.get("shop") or "").lower()
+            )
+            total_brutto = float(_snap_pre.get("total", 0.0) or 0.0)
+            net = round((total_brutto - 0.06 * winkler_goods) / 1.2, 2)
+            if net > _budget:
+                budget_exceeded = True
+                if not confirm_budget:
+                    return JSONResponse(
+                        {
+                            "error": f"Budget überschritten ({net:.2f} € Netto > {_budget:.2f} €). Export nur mit Bestätigung möglich.",
+                            "budget_exceeded": True,
+                            "net": net,
+                            "budget": _budget,
+                        },
+                        status_code=400,
+                    )
     except Exception as exc:  # noqa: BLE001
         logger.exception("Budget-Prüfung fehlgeschlagen: %s", exc)
 

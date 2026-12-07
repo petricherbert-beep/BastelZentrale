@@ -413,20 +413,25 @@ function cartItemNode(item){
 }
 function renderCart(){
   const cart=state.cart, items=cart.items||[];
-  const budget=state.budget||1999.0, total=cart.total||0, over=total>budget;
+  const budget=state.budget||1999.0;
+  const totalBrutto=cart.total||0;
+  const winklerGoods=items.filter(it=>String(it.shop||"").toLowerCase().includes("winkler")).reduce((s,it)=>s+((it.price||0)*(it.quantity||1)),0);
+  const net=+(((totalBrutto - 0.06*winklerGoods) / 1.2)).toFixed(2);
+  const over=net>budget;
   cartCountNode.textContent=nf.format(cart.count||0);
-  cartTotalNode.textContent=fmt(total);
+  cartTotalNode.textContent=fmt(totalBrutto);
   cartTotalNode.style.color=over?"var(--danger,#dc2626)":"#16a34a";
   const warn=$("cart-budget-warn");
   if(over){
     warn.style.display="";
     warn.style.cssText="color:#fff;background:var(--danger,#dc2626);font-weight:800;font-size:.92rem;padding:10px 12px;border-radius:10px;margin-bottom:10px;text-align:center";
-    warn.textContent=`⚠ BUDGET ÜBERSCHRITTEN – ${fmt(total-budget)} über ${fmt(budget)}`;
+    warn.textContent=`⚠ BUDGET ÜBERSCHRITTEN – ${fmt(net-budget)} über ${fmt(budget)} (Netto: ${fmt(net)})`;
   }else{
     warn.style.display="none";
   }
   clearCartButton.disabled=!items.length;
-  const empty=!items.length, blocked=empty||over;
+  const empty=!items.length;
+  const blocked=empty; // Budget-Überschreitung blockiert Export NICHT mehr
   exportCartLink.classList.toggle("is-disabled",blocked);
   exportCartLink.setAttribute("aria-disabled",String(blocked));
   if(empty){cartItemsNode.replaceChildren(node("div","cart-empty","Noch keine Produkte im Warenkorb."));return;}
