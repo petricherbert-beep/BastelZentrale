@@ -654,6 +654,14 @@ def product_matches(
         product.get("sku")
     )
 
+    product_id = normalize(
+        product.get("product_id")
+    )
+
+    varid = normalize(
+        product.get("varid")
+    )
+
     text = " ".join(
         (
             name,
@@ -662,6 +670,8 @@ def product_matches(
             category,
             color,
             sku,
+            product_id,
+            varid,
         )
     )
 
@@ -1121,6 +1131,9 @@ def search(
                 continue
 
             for product in products:
+
+                product["product_id"] = get_product_id(page_url)
+                product["varid"] = get_variant_id(page_url)
 
                 if not product_matches(
                     product,
