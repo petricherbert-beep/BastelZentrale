@@ -121,10 +121,13 @@ def _build_supplier(sup: str, items: list[dict[str, Any]]) -> bytes:
              Paragraph("Gesamtpreis", _HC)]]
     for it in items:
         desc = it["title"]
-        if it["own_name"]:
-            desc += f" - {it['own_name']}"
-        if it["pack"]:
-            desc += f" - {it['pack']}"
+        own = (it.get("own_name") or "").strip()
+        pack = (it.get("pack") or "").strip()
+        # Duplikate vermeiden: nur anhängen, wenn nicht bereits im Titel enthalten
+        if own and own.lower() not in desc.lower():
+            desc += f" - {own}"
+        if pack and pack.lower() not in desc.lower():
+            desc += f" - {pack}"
         data.append([
             it["article_number"],
             Paragraph(desc[:110], _N),
