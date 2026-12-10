@@ -816,16 +816,67 @@ async function clearCart() {
   }
 }
 
-let _searchPoll=null, currentQuery="";
+let _searchPoll=null, currentQuery="", _searchSeq=0, _searchDone=false;
 let searchAbortController = null;
+let searchPollController = null;
+/* Stoppt laufendes Online-Polling: Timer löschen UND In-Flight-Request abbrechen.
+   Nur clearTimeout reicht nicht – ein bereits laufender Request würde sonst
+   nach dem Abbruch alte Ergebnisse rendern und den Timer der neuen Suche überschreiben. */
+function stopSearchPolling(){
+  if(_searchPoll){clearTimeout(_searchPoll);_searchPoll=null;}
+  if(searchPollController){searchPollController.abort();searchPollController=null;}
+}
+/* Online-Ergebnisse pollen (inkrementell, adaptives Backoff: 1,5s → 3s → 5s).
+   seq = Generationsnummer der Suche: Veraltete Polls (seq !== _searchSeq)
+   rendern nichts und planen keinen Folgetimer. */
+function startOnlinePolling(q, seq){
+  stopSearchPolling();
+  searchPollController = new AbortController();
+  const signal = searchPollController.signal;
+  let lastTotal=-1; const pollStart=Date.now();
+  const poll=async()=>{
+    if(seq!==_searchSeq) return;
+    let total=lastTotal;
+    try{
+      const r=await req(`/api/search-online?query=${encodeURIComponent(q)}`,{signal});
+      if(seq!==_searchSeq) return;
+      const done=r.done, refreshing=r.refreshing;
+      total=(r.products||[]).length;
+      const neu=(r.products||[]).filter(p=>!p.in_master).length;
+      const sdone=r.shops_done||[], stotal=r.shops_total||0;
+      const progress=stotal?` (${sdone.length}/${stotal} Shops)`:"";
+      if(total!==lastTotal){ renderResults(r.products||[],q); lastTotal=total; }
+      if(done && !refreshing){
+        _searchDone=true;
+        const sc2=Object.entries(r.shop_counts||{}).map(([s,c])=>`${s}: ${c}`).join(" · ");
+        setStatus(`${total} Treffer · ${neu} neu${sc2?" · "+sc2:""}${r.error?" · Fehler: "+r.error:""}`);
+        if(neu>0) showToast(`${neu} neue Online-Ergebnisse`, "success", 3000);
+        return;
+      } else if(refreshing && done){
+        setStatus(`${total} Treffer (Cache)${progress} · aktualisiere im Hintergrund …`);
+      } else {
+        setStatus(`${total} Treffer${progress} · Online-Suche läuft …`);
+      }
+    }catch(err){
+      if(seq!==_searchSeq || (err && err.name==="AbortError")) return;
+    }
+    if(seq!==_searchSeq) return;
+    const el=Date.now()-pollStart;
+    if(el>900000){ if(total>=0) setStatus(`${total} Treffer (teilweise) · Online-Suche läuft noch – bitte erneut suchen`); return; }
+    const delay=el<30000?1500:(el<120000?3000:5000);
+    _searchPoll=setTimeout(poll,delay);
+  };
+  poll();
+}
 const searchSuggestions = $("search-suggestions");
 const searchDatalist = $("search-datalist");
 searchForm.onsubmit=async e=>{
   e.preventDefault();
   const q=searchInput.value.trim();if(!q)return;
   if(searchSuggestions) searchSuggestions.classList.remove("open");
+  const seq=++_searchSeq; _searchDone=false;
   currentQuery=q;
-  if(_searchPoll){clearTimeout(_searchPoll);_searchPoll=null;}
+  stopSearchPolling();
   if(searchAbortController) searchAbortController.abort();
   searchAbortController = new AbortController();
   searchButton.disabled=true;searchButton.textContent="Suche läuft …";
@@ -833,46 +884,22 @@ searchForm.onsubmit=async e=>{
   renderSearchSkeletons(6);
   try{
     const d=await req("/api/search",{method:"POST",body:{query:q}, signal: searchAbortController.signal});
+    if(seq!==_searchSeq) return;
     renderResults(d.products||[],d.query||q);
     const sc=Object.entries(d.shop_counts||{}).map(([s,c])=>`${s}: ${c}`).join(" · ");
     const n=d.products.length;
     setStatus(`${n} Treffer (Gesamtliste) · Online-Suche läuft …`);
     showToast(`${n} Ergebnisse aus Gesamtliste`, "info", 2000);
-    // Online-Ergebnisse pollen (inkrementell, adaptives Backoff: 1,5s → 3s → 5s)
-    let lastTotal=-1; const pollStart=Date.now();
-    const poll=async()=>{
-      try{
-        const r=await req(`/api/search-online?query=${encodeURIComponent(q)}`);
-        const done=r.done, refreshing=r.refreshing, total=(r.products||[]).length;
-        const neu=(r.products||[]).filter(p=>!p.in_master).length;
-        const sdone=r.shops_done||[], stotal=r.shops_total||0;
-        const progress=stotal?` (${sdone.length}/${stotal} Shops)`:"";
-        if(total!==lastTotal){ renderResults(r.products||[],q); lastTotal=total; }
-        if(done && !refreshing){
-          renderResults(r.products||[],q); lastTotal=total;
-          const sc2=Object.entries(r.shop_counts||{}).map(([s,c])=>`${s}: ${c}`).join(" · ");
-          setStatus(`${total} Treffer · ${neu} neu${sc2?" · "+sc2:""}${r.error?" · Fehler: "+r.error:""}`);
-          if(neu>0) showToast(`${neu} neue Online-Ergebnisse`, "success", 3000);
-          return;
-        } else if(refreshing && done){
-          setStatus(`${total} Treffer (Cache)${progress} · aktualisiere im Hintergrund …`);
-        } else {
-          setStatus(`${n+neu} Treffer${progress} · Online-Suche läuft …`);
-        }
-      }catch{}
-      const el=Date.now()-pollStart;
-      if(el>900000){ setStatus(`${total} Treffer (teilweise) · Online-Suche läuft noch – bitte erneut suchen`); return; }
-      const delay=el<30000?1500:(el<120000?3000:5000);
-      _searchPoll=setTimeout(poll,delay);
-    };
-    poll();
+    // Online-Ergebnisse pollen – nur wenn der Suche-Tab aktiv ist, sonst beim Zurückwechseln starten
+    const searchTab=$("tab-search");
+    if(!searchTab || searchTab.classList.contains("active")) startOnlinePolling(q, seq);
   }catch(e){
-    if(e.name==="AbortError") return;
+    if(seq!==_searchSeq || e.name==="AbortError") return;
     resultsNode.replaceChildren(node("div","empty","Fehler"));
     setStatus(e.message,true);
     showToast("Suche fehlgeschlagen: "+e.message, "error");
   }
-  finally{searchButton.disabled=false;searchButton.textContent="Suchen";}
+  finally{if(seq===_searchSeq){searchButton.disabled=false;searchButton.textContent="Suchen";}}
 };
 /* ===== TYPEAHEAD / SUGGESTIONS ===== */
 let suggestedQueries = [];
@@ -1007,12 +1034,12 @@ document.querySelectorAll(".tab").forEach(btn=>btn.onclick=()=>{
   const map={search:"tab-search",master:"tab-master",cart:"tab-cart",inventory:"tab-inventory",orders:"tab-orders",settings:"tab-settings"};
   const el=$(map[btn.dataset.tab]);if(el)el.classList.add("active");
   const sf=$("search-form");if(sf)sf.style.display=btn.dataset.tab==="search"?"flex":"none";
-  // Such-Poll pausieren, wenn nicht auf der Suche (verhindert Supabase-Last auf anderen Tabs)
-  if(btn.dataset.tab!=="search" && _searchPoll){clearTimeout(_searchPoll);_searchPoll=null;}
+  // Such-Poll anhalten, wenn nicht auf der Suche (Timer + laufender Request)
+  if(btn.dataset.tab!=="search") stopSearchPolling();
   // Such-Modus: Suche-Tab = active (volle Speed), anderer Tab = background (gedrosselt)
   if(currentQuery){req("/api/jobs/search-mode",{method:"POST",body:{query:currentQuery,mode:btn.dataset.tab==="search"?"active":"background"}}).catch(()=>{});}
   if(btn.dataset.tab==="inventory")loadInvAreas();
-  if(btn.dataset.tab==="search")loadMasterCats();
+  if(btn.dataset.tab==="search"){loadMasterCats(); if(currentQuery && !_searchDone) startOnlinePolling(currentQuery,_searchSeq);}
   if(btn.dataset.tab==="master"){loadMasterCats();loadCheckStatus();if(!masterItems.length)loadMaster(true);}
   if(btn.dataset.tab==="settings")openSettings();
   if(btn.dataset.tab==="orders")loadOrders();
