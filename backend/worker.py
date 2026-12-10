@@ -48,6 +48,7 @@ _suspended: list[str] = []          # Stack verdrängter Suchen (Fortsetzung, le
 _current_query: str | None = None   # gerade laufende Suche (für Verdrängung)
 _search_enqueued_at: dict[str, float] = {}  # query -> Zeitpunkt des Enqueue (für Stuck-Detektion)
 _SEARCH_STUCK_SECONDS = 120  # Job gilt als hängend, wenn länger als 2 Min ohne Ergebnis pending
+_SHOP_TIMEOUT_SECONDS = 120  # Hartes Timeout pro Shop – ein hängender Shop darf nicht die ganze Suche blockieren
 
 
 def set_search_mode(query: str, mode: str) -> None:
@@ -463,6 +464,21 @@ def _cache_search_images(query: str, products: list[dict[str, Any]], limit: int 
             _save_cache(query, snap)
 
 
+def _search_shop_with_timeout(svc, query: str, name: str,
+                              timeout: float = _SHOP_TIMEOUT_SECONDS):
+    """Einzelne Shop-Suche mit hartem Timeout (für sequentielle Retry-Läufe).
+    Läuft der Shop länger, wird TimeoutError geworfen; der hängende Thread
+    läuft detached weiter, blockiert aber den Worker nicht mehr."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    ex = ThreadPoolExecutor(max_workers=1)
+    fut = ex.submit(svc.search_shop, query, name)
+    try:
+        return fut.result(timeout=timeout)
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+
+
 def _run_search(query: str, is_refresh: bool) -> bool:
     """Eine Suche ausführen – mit Resume (bereits fertige Shops überspringen).
 
@@ -493,34 +509,70 @@ def _run_search(query: str, is_refresh: bool) -> bool:
 
     errored: list[str] = []
     if todo:
-        from concurrent.futures import ThreadPoolExecutor, as_completed
+        from concurrent.futures import ThreadPoolExecutor, wait
+
         workers = max(1, min(_mode_workers(query), len(todo)))
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            futs = {ex.submit(svc.search_shop, query, name): name for name in todo}
-            for fut in as_completed(futs):
-                # Verdrängt? -> laufende Shops noch einsammeln, Rest abbrechen
+        ex = ThreadPoolExecutor(max_workers=workers)
+        # Pro Future eine Deadline: Ein Shop, der länger als _SHOP_TIMEOUT_SECONDS
+        # braucht, gilt als Fehler und blockiert die Suche nicht mehr für immer.
+        # shutdown(wait=False) am Ende, damit auch der Executor-Exit nicht wartet.
+        deadlines: dict = {}
+        futs: dict = {}
+        timed_out_shops: set[str] = set()
+        try:
+            start = time.monotonic()
+            for name in todo:
+                fut = ex.submit(svc.search_shop, query, name)
+                futs[fut] = name
+                deadlines[fut] = start + _SHOP_TIMEOUT_SECONDS
+            pending = set(futs)
+            while pending:
+                # Verdrängt? -> abbrechen und Teilstand sichern (Fortsetzung später)
                 if _search_mode.get(query, "active") == "suspended":
                     suspended = True
                     for f in futs:
                         f.cancel()
                     break
-                name = futs[fut]
-                try:
-                    all_products.extend(fut.result())
-                except Exception as exc:  # noqa: BLE001
-                    logger.exception("Shop %r Suche fehlgeschlagen: %s", name, exc)
-                    errored.append(name)
-                shops_done.append(name)
-                _publish(query, all_products, shops_done, shop_total, is_refresh)
-                _throttle(query)
-        # Retry: fehlgeschlagene Shops einmalig erneut versuchen (sequentiell, gedrosselt)
+                now = time.monotonic()
+                wait_timeout = max(0.0, min(deadlines[f] - now for f in pending))
+                done_futs, pending = wait(pending, timeout=wait_timeout)
+                if not done_futs:
+                    # Nächste Deadline erreicht: abgelaufene Shops als Fehler werten
+                    now = time.monotonic()
+                    for f in list(pending):
+                        if deadlines[f] <= now:
+                            name = futs[f]
+                            logger.warning("Shop %r Suche Timeout nach %ds (query=%r)",
+                                           name, _SHOP_TIMEOUT_SECONDS, query)
+                            errored.append(name)
+                            timed_out_shops.add(name)
+                            shops_done.append(name)
+                            pending.discard(f)
+                            _publish(query, all_products, shops_done, shop_total, is_refresh)
+                    continue
+                for fut in done_futs:
+                    name = futs[fut]
+                    try:
+                        all_products.extend(fut.result())
+                    except Exception as exc:  # noqa: BLE001
+                        logger.exception("Shop %r Suche fehlgeschlagen: %s", name, exc)
+                        errored.append(name)
+                    shops_done.append(name)
+                    _publish(query, all_products, shops_done, shop_total, is_refresh)
+                    _throttle(query)
+        finally:
+            ex.shutdown(wait=False, cancel_futures=True)
+        # Retry: fehlgeschlagene Shops einmalig erneut versuchen (sequentiell, gedrosselt, mit Timeout)
         if errored and not suspended and _search_mode.get(query, "active") != "suspended":
-            for name in errored:
+            for name in list(errored):
                 if _search_mode.get(query, "active") == "suspended":
                     suspended = True
                     break
+                if name in timed_out_shops:
+                    # Shop hat schon das harte Timeout gerissen – kein sofortiger Retry nötig
+                    continue
                 try:
-                    all_products.extend(svc.search_shop(query, name))
+                    all_products.extend(_search_shop_with_timeout(svc, query, name))
                 except Exception as exc:  # noqa: BLE001
                     logger.exception("Shop %r Retry fehlgeschlagen: %s", name, exc)
                 _publish(query, all_products, shops_done, shop_total, is_refresh)
