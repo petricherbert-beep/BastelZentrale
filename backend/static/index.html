@@ -708,6 +708,7 @@ async function addToMaster(p, btn) {
   }
 }
 
+async function addToCart(i, btn, qtyInp) {
   const p = state.products[i]; if (!p) return;
   const q = Math.max(1, Math.min(999, parseInt(qtyInp && qtyInp.value, 10) || 1));
   btn.disabled = true; btn.textContent = "…";
