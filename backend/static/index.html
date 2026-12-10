@@ -685,7 +685,29 @@ function applyOptimisticCart(cart) {
   renderCart();
 }
 
-async function addToCart(i, btn, qtyInp) {
+async function addToMaster(p, btn) {
+  if (!p) return;
+  btn.disabled = true; btn.textContent = "…";
+  try {
+    await req("/api/master-items", { method: "POST", body: {
+      title: p.title,
+      own_name: p.title,
+      article_number: p.article_number || "",
+      supplier: p.shop || "",
+      price: p.price || null,
+      product_url: p.product_url || null,
+      image_url: p.image_url || null,
+    }});
+    p.in_master = true;
+    btn.textContent = "✓ Liste";
+    btn.disabled = true;
+    showToast(`${p.title} zur Gesamtliste hinzugefügt`, "success", 2000);
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "+ Liste";
+    showToast("Fehler: " + e.message, "error");
+  }
+}
+
   const p = state.products[i]; if (!p) return;
   const q = Math.max(1, Math.min(999, parseInt(qtyInp && qtyInp.value, 10) || 1));
   btn.disabled = true; btn.textContent = "…";
